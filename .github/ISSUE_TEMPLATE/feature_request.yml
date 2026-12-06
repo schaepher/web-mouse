@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest an improvement or a new use case
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请描述使用场景，而不只是实现方式。安全漏洞请按 SECURITY.md 私密报告。
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use case
+      description: 你想解决什么问题？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - label: 这个功能仍然只在本机/局域网内工作
+          required: false

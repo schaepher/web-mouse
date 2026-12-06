@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#06080b">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="screen-orientation" content="landscape">
+  <meta name="x5-orientation" content="landscape">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="description" content="把手机上的蓝牙鼠标变成 Windows 的绝对定位鼠标。">
+  <title>OpenMouth — 手机鼠标桥</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="pad" aria-label="鼠标控制区域">
+    <div class="pad-grid" aria-hidden="true"></div>
+    <div class="scanline" aria-hidden="true"></div>
+    <div class="crosshair" id="crosshair" aria-hidden="true">
+      <span class="ch-line ch-x"></span>
+      <span class="ch-line ch-y"></span>
+      <span class="ch-ring"></span>
+    </div>
+    <div class="cursor-dot" id="cursorDot" aria-hidden="true"></div>
+    <span class="corner corner-tl" aria-hidden="true"></span>
+    <span class="corner corner-tr" aria-hidden="true"></span>
+    <span class="corner corner-bl" aria-hidden="true"></span>
+    <span class="corner corner-br" aria-hidden="true"></span>
+  </main>
+
+  <div class="chrome">
+    <header class="topbar" id="topbar">
+      <a class="brand" href="/" aria-label="OpenMouth 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <span></span><span></span>
+        </span>
+        <span class="brand-name">OPENMOUTH</span>
+        <span class="brand-sub">mouse bridge</span>
+      </a>
+      <div class="host-chip" id="hostChip">
+        <span class="chip-led" aria-hidden="true"></span>
+        <span id="screenLabel">正在读取主机…</span>
+      </div>
+    </header>
+
+    <section class="connect-layer" id="connectLayer" aria-labelledby="heroTitle">
+      <div class="hero">
+        <p class="eyebrow"><span>01</span> PHONE → WINDOWS</p>
+        <h1 id="heroTitle">把手机变成<br><em>绝对定位</em>鼠标垫</h1>
+        <p class="lede">
+          手机连上蓝牙鼠标，打开这个页面。移动手机上的光标，
+          Windows 光标会同步到屏幕上的相同位置。
+        </p>
+
+        <div class="actions">
+          <button class="connect-btn" id="connectBtn" type="button">
+            <span class="connect-label">开始控制</span>
+            <span class="connect-arrow" aria-hidden="true">↗</span>
+          </button>
+          <p class="privacy">同一 Wi-Fi · 无需安装 · 仅限可信局域网</p>
+        </div>
+
+        <div class="connect-status" id="connectStatus" role="status" aria-live="polite"></div>
+
+        <dl class="specs">
+          <div>
+            <dt>模式</dt>
+            <dd>绝对坐标</dd>
+          </div>
+          <div>
+            <dt>主机屏幕</dt>
+            <dd id="specScreen">—</dd>
+          </div>
+          <div>
+            <dt>连接</dt>
+            <dd id="specTransport">WebSocket</dd>
+          </div>
+        </dl>
+      </div>
+
+      <footer class="landing-foot">
+        <span>WINDOWS SERVER</span>
+        <span class="foot-rule" aria-hidden="true"></span>
+        <span>建议横屏 · 全屏使用</span>
+      </footer>
+    </section>
+
+    <div class="hud" id="hud" hidden>
+      <div class="hud-pill">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="hudText">已连接</span>
+      </div>
+      <button class="hud-btn toggle" id="clickToggle" type="button" aria-pressed="true">
+        点击同步 <span class="toggle-state">开</span>
+      </button>
+      <button class="hud-btn icon" id="fsBtn" type="button" aria-label="切换全屏" title="切换全屏">
+        <span aria-hidden="true">⛶</span>
+      </button>
+      <button class="hud-btn danger" id="disconnectBtn" type="button">断开</button>
+      <div class="hud-guide" id="hudGuide">
+        移动鼠标控制光标 <span>·</span> 左/右键直接使用 <span>·</span> 右下角可快捷右键
+      </div>
+    </div>
+
+    <div class="mouse-actions" id="mouseActions" hidden>
+      <button class="mouse-action" id="rightClickBtn" type="button" aria-label="在当前位置单击右键">
+        <span class="mouse-action-dot" aria-hidden="true"></span>
+        <span>右键</span>
+      </button>
+    </div>
+
+    <div class="rotate-note" aria-hidden="true"><span>↻</span> 建议横屏</div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <noscript>
+    <div class="noscript">这个页面需要启用 JavaScript 才能移动电脑光标。</div>
+  </noscript>
+  <script src="/app.js"></script>
+</body>
+</html>

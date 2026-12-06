@@ -1,0 +1,68 @@
+name: Bug report
+description: Report a reproducible problem with OpenMouth
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈。提交前请删除日志和截图中真实的 IP、主机名、用户名、文件路径和设备名称。
+        安全漏洞请不要用这个模板，按 SECURITY.md 私密报告。
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "例如 Windows 11 23H2"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      placeholder: "例如 3.13.7"
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone / browser / mouse
+      placeholder: "手机型号、浏览器版本、蓝牙鼠标型号"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. 启动 server.py
+        2. 手机打开页面
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs / screenshots
+      description: 请先删除 IP、用户名、主机名和路径。
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: 我已删除日志和截图中的本地敏感信息
+          required: true

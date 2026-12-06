@@ -1,0 +1,25 @@
+{
+  "name": "OpenMouth · 手机鼠标桥",
+  "short_name": "OpenMouth",
+  "description": "把手机上的蓝牙鼠标变成 Windows 的绝对定位鼠标。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#06080b",
+  "theme_color": "#06080b",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

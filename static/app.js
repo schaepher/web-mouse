@@ -1,0 +1,743 @@
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const pad = $("pad");
+  const dot = $("cursorDot");
+  const connectLayer = $("connectLayer");
+  const connectBtn = $("connectBtn");
+  const connectLabel = connectBtn.querySelector(".connect-label");
+  const connectStatus = $("connectStatus");
+  const hud = $("hud");
+  const hudText = $("hudText");
+  const clickToggle = $("clickToggle");
+  const fsBtn = $("fsBtn");
+  const disconnectBtn = $("disconnectBtn");
+  const screenLabel = $("screenLabel");
+  const specScreen = $("specScreen");
+  const specTransport = $("specTransport");
+  const toast = $("toast");
+  const hudGuide = $("hudGuide");
+  const mouseActions = $("mouseActions");
+  const rightClickBtn = $("rightClickBtn");
+  const rightClickLabel = rightClickBtn.querySelector("span:last-child");
+
+  const storageKey = "openmouth.clickSync";
+
+  const state = {
+    ws: null,
+    connected: false,
+    connecting: false,
+    intentionalClose: false,
+    hadConnected: false,
+    pending: null,
+    raf: 0,
+    rect: pad.getBoundingClientRect(),
+    lastPoint: { x: 0.5, y: 0.5 },
+    lastPointerType: "mouse",
+    lastRightButtonAt: 0,
+    rightClickTimer: 0,
+    activePointers: new Map(),
+    clickSync: readBool(storageKey, true),
+    heartbeat: 0,
+    lastPong: 0,
+    wakeLock: null,
+    toastTimer: 0,
+    guideTimer: 0,
+    helloTimer: 0,
+    hostScreen: null,
+    inputAvailable: true,
+    inputReason: "",
+    inputWarned: false,
+  };
+
+  function readBool(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? fallback : raw === "1";
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function writeBool(key, value) {
+    try {
+      localStorage.setItem(key, value ? "1" : "0");
+    } catch (_) {
+      /* localStorage can be unavailable in private mode. */
+    }
+  }
+
+  function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function round4(value) {
+    return Math.round(value * 10000) / 10000;
+  }
+
+  function setStatus(message, kind = "") {
+    connectStatus.textContent = message || "";
+    connectStatus.classList.toggle("is-error", kind === "error");
+    connectStatus.classList.toggle("is-ok", kind === "ok");
+  }
+
+  function showToast(message, kind = "", duration = 2200) {
+    window.clearTimeout(state.toastTimer);
+    toast.textContent = message;
+    toast.classList.toggle("is-error", kind === "error");
+    toast.classList.add("is-visible");
+    state.toastTimer = window.setTimeout(() => {
+      toast.classList.remove("is-visible");
+    }, duration);
+  }
+
+  function applyHostScreen(screen) {
+    if (!screen || !Number.isFinite(screen.width) || !Number.isFinite(screen.height)) {
+      return;
+    }
+    state.hostScreen = screen;
+    const text = `${screen.width} × ${screen.height}`;
+    screenLabel.textContent = `PC · ${text}`;
+    specScreen.textContent = text;
+    screenLabel.title = `虚拟桌面原点 (${screen.left}, ${screen.top})`;
+  }
+
+  function applyInputStatus(input) {
+    if (!input || typeof input !== "object") return;
+    state.inputAvailable = input.available !== false;
+    state.inputReason = input.reason || "";
+    const pill = document.querySelector(".hud-pill");
+    pill?.classList.toggle("is-error", !state.inputAvailable);
+
+    if (!state.inputAvailable) {
+      hudText.textContent = "已连接 · 无鼠标权限";
+      hudText.title =
+        state.inputReason ||
+        "服务端当前 Windows 会话不允许注入鼠标输入。请查看电脑端终端日志。";
+      if (!state.inputWarned) {
+        state.inputWarned = true;
+        setStatus(
+          "服务器无法控制鼠标。请把 OpenMouth 启动在你要控制的 Windows 桌面会话中。",
+          "error"
+        );
+        showToast("当前 Windows 会话不允许鼠标注入，请查看电脑端日志", "error", 6000);
+      }
+    } else {
+      hudText.textContent = state.hostScreen
+        ? `已连接 · ${state.hostScreen.width}×${state.hostScreen.height}`
+        : "已连接";
+      hudText.title = "移动鼠标即可控制 Windows 光标";
+      state.inputWarned = false;
+    }
+  }
+
+  async function loadInfo() {
+    try {
+      const response = await fetch("/api/info", { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const info = await response.json();
+      applyHostScreen(info.screen);
+      applyInputStatus(info.input);
+      if (info.clients > 0) {
+        specTransport.textContent = `WebSocket · ${info.clients} 在线`;
+      }
+    } catch (_) {
+      screenLabel.textContent = "主机信息不可用";
+      specScreen.textContent = "—";
+      setStatus("无法读取主机信息，请确认页面是从服务器打开的。", "error");
+    }
+  }
+
+  function refreshRect() {
+    state.rect = pad.getBoundingClientRect();
+  }
+
+  function pointFromEvent(event) {
+    const rect = state.rect;
+    const width = Math.max(1, rect.width - 1);
+    const height = Math.max(1, rect.height - 1);
+    return {
+      x: clamp((event.clientX - rect.left) / width, 0, 1),
+      y: clamp((event.clientY - rect.top) / height, 0, 1),
+    };
+  }
+
+  function moveDot(clientX, clientY) {
+    dot.style.transform = `translate3d(${clientX}px, ${clientY}px, 0)`;
+  }
+
+  function showDot() {
+    dot.classList.add("is-visible");
+  }
+
+  function hideDot() {
+    dot.classList.remove("is-visible");
+  }
+
+  function setButtonBusy(busy, label) {
+    connectBtn.disabled = busy;
+    if (label) connectLabel.textContent = label;
+  }
+
+  function send(message, force = false) {
+    const ws = state.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    if (!force && ws.bufferedAmount > 64 * 1024) return false;
+    ws.send(JSON.stringify(message));
+    return true;
+  }
+
+  function queueMove(point) {
+    state.pending = point;
+    if (state.raf) return;
+    state.raf = requestAnimationFrame(flushMove);
+  }
+
+  function flushMove() {
+    state.raf = 0;
+    const point = state.pending;
+    state.pending = null;
+    if (!point || !state.connected) return;
+    send({ type: "move", x: round4(point.x), y: round4(point.y) });
+  }
+
+  function sendButton(point, button, action) {
+    state.pending = null;
+    send(
+      {
+        type: "button",
+        x: round4(point.x),
+        y: round4(point.y),
+        button,
+        action,
+      },
+      true
+    );
+  }
+
+  function sendHello() {
+    if (!state.connected) return;
+    send({
+      type: "hello",
+      viewport: {
+        width: window.innerWidth,
+        height: window.innerHeight,
+        screenWidth: window.screen?.width || 0,
+        screenHeight: window.screen?.height || 0,
+      },
+      devicePixelRatio: window.devicePixelRatio || 1,
+    });
+  }
+
+  function scheduleHello() {
+    window.clearTimeout(state.helloTimer);
+    state.helloTimer = window.setTimeout(sendHello, 350);
+  }
+
+  function websocketUrl() {
+    const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${scheme}//${window.location.host}/ws`;
+  }
+
+  async function lockLandscape() {
+    if (!document.fullscreenElement) return false;
+    try {
+      if (screen.orientation && typeof screen.orientation.lock === "function") {
+        await screen.orientation.lock("landscape");
+        return true;
+      }
+      const legacyLock =
+        screen.lockOrientation ||
+        screen.mozLockOrientation ||
+        screen.msLockOrientation;
+      if (typeof legacyLock === "function") {
+        const result = legacyLock.call(screen, "landscape");
+        if (result && typeof result.then === "function") await result;
+        return result !== false;
+      }
+    } catch (_) {
+      /* Orientation locking is not supported on every mobile browser. */
+    }
+    return false;
+  }
+
+  function unlockOrientation() {
+    try {
+      if (screen.orientation && typeof screen.orientation.unlock === "function") {
+        screen.orientation.unlock();
+      } else if (typeof screen.unlockOrientation === "function") {
+        screen.unlockOrientation();
+      }
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  async function enterFullscreen() {
+    if (document.fullscreenEnabled && !document.fullscreenElement) {
+      try {
+        await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+      } catch (_) {
+        /* iPhone Safari has no Fullscreen API; the page still fills the screen. */
+      }
+    }
+    if (document.fullscreenElement) {
+      await lockLandscape();
+    }
+  }
+
+  function exitFullscreen() {
+    unlockOrientation();
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  async function requestWakeLock() {
+    if (!("wakeLock" in navigator) || state.wakeLock) return;
+    try {
+      state.wakeLock = await navigator.wakeLock.request("screen");
+      state.wakeLock.addEventListener("release", () => {
+        state.wakeLock = null;
+      });
+    } catch (_) {
+      state.wakeLock = null;
+    }
+  }
+
+  function releaseWakeLock() {
+    if (state.wakeLock) {
+      state.wakeLock.release().catch(() => {});
+      state.wakeLock = null;
+    }
+  }
+
+  function startHeartbeat() {
+    window.clearInterval(state.heartbeat);
+    state.lastPong = Date.now();
+    state.heartbeat = window.setInterval(() => {
+      if (!state.connected) return;
+      if (Date.now() - state.lastPong > 48000) {
+        setStatus("连接心跳超时，正在断开。", "error");
+        state.ws?.close();
+        return;
+      }
+      send({ type: "ping", t: Date.now() });
+    }, 15000);
+  }
+
+  function stopHeartbeat() {
+    window.clearInterval(state.heartbeat);
+    state.heartbeat = 0;
+  }
+
+  function showConnectLayer() {
+    connectLayer.classList.remove("is-hidden");
+    hud.hidden = true;
+    mouseActions.hidden = true;
+    document.body.classList.remove("connected");
+    hideDot();
+    refreshRect();
+  }
+
+  function handleWelcome(message) {
+    applyHostScreen(message.screen);
+    if (typeof message.clients === "number") {
+      specTransport.textContent = `WebSocket · ${message.clients} 在线`;
+    }
+    applyInputStatus(message.input);
+    if (!state.inputAvailable) {
+      hudText.textContent = "已连接 · 无鼠标权限";
+    } else {
+      hudText.textContent = state.hostScreen
+        ? `已连接 · ${state.hostScreen.width}×${state.hostScreen.height}`
+        : "已连接";
+      hudText.title = "移动鼠标即可控制 Windows 光标";
+    }
+  }
+
+  function handleMessage(event) {
+    let message;
+    try {
+      message = JSON.parse(event.data);
+    } catch (_) {
+      return;
+    }
+    if (!message || typeof message !== "object") return;
+
+    if (message.type === "welcome" || message.type === "hello") {
+      handleWelcome(message);
+    } else if (message.type === "pong") {
+      state.lastPong = Date.now();
+    } else if (message.type === "error") {
+      showToast(message.message || "服务器拒绝了请求", "error");
+    }
+  }
+
+  function finalizeDisconnect() {
+    stopHeartbeat();
+    window.clearTimeout(state.helloTimer);
+    window.clearTimeout(state.guideTimer);
+    state.connected = false;
+    state.connecting = false;
+    state.pending = null;
+    if (state.raf) {
+      cancelAnimationFrame(state.raf);
+      state.raf = 0;
+    }
+    state.activePointers.clear();
+    window.clearTimeout(state.rightClickTimer);
+    rightClickBtn.classList.remove("is-fired");
+    rightClickLabel.textContent = "右键";
+    showConnectLayer();
+    releaseWakeLock();
+    setButtonBusy(false, "重新连接");
+  }
+
+  function handleClose(event) {
+    const wasIntentional = state.intentionalClose;
+    const hadConnected = state.hadConnected;
+    state.ws = null;
+    state.intentionalClose = false;
+    state.hadConnected = false;
+    finalizeDisconnect();
+
+    if (wasIntentional) {
+      setStatus("已断开连接。");
+      setButtonBusy(false, "开始控制");
+      exitFullscreen();
+      return;
+    }
+
+    if (!hadConnected && event.code === 1006) {
+      setStatus("无法连接服务器。请确认手机与电脑在同一 Wi-Fi，且服务器仍在运行。", "error");
+    } else {
+      setStatus("连接已断开。点击上方按钮重新连接。", "error");
+    }
+    showToast("连接已断开", "error", 3000);
+  }
+
+  function connect() {
+    if (state.connecting || state.connected) return;
+    state.connecting = true;
+    state.intentionalClose = false;
+    state.hadConnected = false;
+    setButtonBusy(true, "连接中…");
+    setStatus("正在建立 WebSocket 连接…");
+
+    enterFullscreen();
+
+    let ws;
+    try {
+      ws = new WebSocket(websocketUrl());
+    } catch (error) {
+      state.connecting = false;
+      setButtonBusy(false, "重新连接");
+      setStatus(`无法创建连接：${error.message}`, "error");
+      return;
+    }
+    state.ws = ws;
+
+    const timeout = window.setTimeout(() => {
+      if (!state.connected && ws.readyState === WebSocket.CONNECTING) {
+        setStatus("连接超时，请检查服务器地址。", "error");
+        ws.close();
+      }
+    }, 7000);
+
+    ws.addEventListener("open", () => {
+      window.clearTimeout(timeout);
+      state.connected = true;
+      state.connecting = false;
+      state.hadConnected = true;
+      state.pending = null;
+      state.lastPong = Date.now();
+      state.inputWarned = false;
+      document.body.classList.add("connected");
+      connectLayer.classList.add("is-hidden");
+      hud.hidden = false;
+      mouseActions.hidden = false;
+      hideDot();
+      refreshRect();
+      setButtonBusy(false, "重新连接");
+      setStatus("");
+      sendHello();
+      startHeartbeat();
+      requestWakeLock();
+      showToast("已连接 · 移动鼠标控制电脑");
+      window.setTimeout(() => {
+        if (state.connected && window.matchMedia?.("(orientation: portrait)").matches) {
+          showToast("建议横屏使用；如果未自动旋转，请手动旋转手机", "", 4200);
+        }
+      }, 900);
+      window.clearTimeout(state.guideTimer);
+      hudGuide.classList.remove("is-faded");
+      state.guideTimer = window.setTimeout(() => {
+        hudGuide.classList.add("is-faded");
+      }, 7000);
+    });
+
+    ws.addEventListener("message", handleMessage);
+
+    ws.addEventListener("error", () => {
+      if (!state.connected) {
+        setStatus("连接失败，请确认服务器仍在运行。", "error");
+      }
+    });
+
+    ws.addEventListener("close", (event) => {
+      window.clearTimeout(timeout);
+      handleClose(event);
+    });
+  }
+
+  function disconnect() {
+    if (!state.ws) {
+      finalizeDisconnect();
+      exitFullscreen();
+      return;
+    }
+    state.intentionalClose = true;
+    try {
+      state.ws.close(1000, "user disconnect");
+    } catch (_) {
+      state.ws = null;
+      finalizeDisconnect();
+      exitFullscreen();
+    }
+  }
+
+  function updateClickToggle() {
+    clickToggle.setAttribute("aria-pressed", state.clickSync ? "true" : "false");
+    clickToggle.querySelector(".toggle-state").textContent = state.clickSync ? "开" : "关";
+  }
+
+  function toggleClickSync() {
+    state.clickSync = !state.clickSync;
+    writeBool(storageKey, state.clickSync);
+    updateClickToggle();
+    showToast(state.clickSync ? "点击同步已开启" : "点击同步已关闭");
+  }
+
+  function onPointerMove(event) {
+    if (!state.connected) return;
+    state.lastPointerType = event.pointerType || "mouse";
+    const point = pointFromEvent(event);
+    state.lastPoint = point;
+    moveDot(event.clientX, event.clientY);
+    showDot();
+    queueMove(point);
+  }
+
+  function onPointerDown(event) {
+    if (!state.connected) return;
+    if (event.pointerType === "mouse" && (event.button < 0 || event.button > 2)) {
+      return;
+    }
+    event.preventDefault();
+    state.lastPointerType = event.pointerType || "mouse";
+    if (event.button === 2) {
+      state.lastRightButtonAt = performance.now();
+    }
+    const point = pointFromEvent(event);
+    state.lastPoint = point;
+    moveDot(event.clientX, event.clientY);
+    showDot();
+    if (!state.clickSync) return;
+
+    state.activePointers.set(event.pointerId, event.button);
+    try {
+      pad.setPointerCapture(event.pointerId);
+    } catch (_) {
+      /* ignore */
+    }
+    sendButton(point, event.button, "down");
+  }
+
+  function releasePointer(event, action) {
+    const button = state.activePointers.get(event.pointerId);
+    if (button === undefined) return;
+    state.activePointers.delete(event.pointerId);
+    if (button === 2) {
+      state.lastRightButtonAt = performance.now();
+    }
+    const hasCoordinates =
+      Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+    const point = hasCoordinates ? pointFromEvent(event) : state.lastPoint;
+    sendButton(point, button, action);
+    try {
+      if (pad.hasPointerCapture?.(event.pointerId)) {
+        pad.releasePointerCapture(event.pointerId);
+      }
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  function flashRightClick() {
+    window.clearTimeout(state.rightClickTimer);
+    rightClickBtn.classList.add("is-fired");
+    rightClickLabel.textContent = "已右键";
+    state.rightClickTimer = window.setTimeout(() => {
+      rightClickBtn.classList.remove("is-fired");
+      rightClickLabel.textContent = "右键";
+    }, 420);
+  }
+
+  function fireRightClick(point = state.lastPoint) {
+    if (!state.connected) return false;
+    const target = {
+      x: clamp(point.x, 0, 1),
+      y: clamp(point.y, 0, 1),
+    };
+    state.pending = null;
+    sendButton(target, 2, "down");
+    sendButton(target, 2, "up");
+    state.lastRightButtonAt = performance.now();
+    flashRightClick();
+    return true;
+  }
+
+  function onContextMenu(event) {
+    event.preventDefault();
+    if (!state.connected) return;
+    if (!state.clickSync) return;
+    if (state.lastPointerType !== "mouse") return;
+
+    // Some mobile browsers only surface a mouse right-click as contextmenu.
+    // If pointerdown/up already handled it, don't click a second time.
+    if (performance.now() - state.lastRightButtonAt < 800) return;
+
+    const hasCoordinates =
+      Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+    const point = hasCoordinates ? pointFromEvent(event) : state.lastPoint;
+    if (hasCoordinates) {
+      state.lastPoint = point;
+      moveDot(event.clientX, event.clientY);
+      showDot();
+    }
+    fireRightClick(point);
+  }
+
+  function onPointerUp(event) {
+    if (!state.connected) return;
+    if (!state.activePointers.has(event.pointerId)) return;
+    event.preventDefault();
+    releasePointer(event, "up");
+  }
+
+  function onPointerCancel(event) {
+    if (!state.activePointers.has(event.pointerId)) return;
+    releasePointer(event, "up");
+  }
+
+  function onWheel(event) {
+    if (!state.connected) return;
+    event.preventDefault();
+    if (!state.clickSync) return;
+    const point = pointFromEvent(event);
+    const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 800 : 1;
+    const dx = event.deltaX * unit;
+    const dy = event.deltaY * unit;
+    const horizontal = Math.abs(dx) > Math.abs(dy);
+    const raw = horizontal ? dx : dy;
+    if (!raw) return;
+    const directed = horizontal ? raw : -raw;
+    let steps = Math.round(directed / 100);
+    if (steps === 0) steps = directed > 0 ? 1 : -1;
+    steps = clamp(steps, -5, 5);
+    state.pending = null;
+    send(
+      {
+        type: "wheel",
+        x: round4(point.x),
+        y: round4(point.y),
+        delta: steps * 120,
+        horizontal,
+      },
+      true
+    );
+  }
+
+  async function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      exitFullscreen();
+      return;
+    }
+    await enterFullscreen();
+    refreshRect();
+  }
+
+  function updateFullscreenButton() {
+    const active = Boolean(document.fullscreenElement);
+    fsBtn.querySelector("span").textContent = active ? "⤡" : "⛶";
+    fsBtn.setAttribute("aria-label", active ? "退出全屏" : "进入全屏");
+    fsBtn.title = active ? "退出全屏" : "进入全屏";
+    refreshRect();
+  }
+
+  function onViewportChange() {
+    refreshRect();
+    if (state.connected) scheduleHello();
+  }
+
+  // ------------------------------------------------------------------ wire
+
+  connectBtn.addEventListener("click", connect);
+  disconnectBtn.addEventListener("click", disconnect);
+  clickToggle.addEventListener("click", toggleClickSync);
+  fsBtn.addEventListener("click", toggleFullscreen);
+  rightClickBtn.addEventListener("click", (event) => {
+    event.preventDefault();
+    fireRightClick();
+  });
+  rightClickBtn.addEventListener("contextmenu", (event) => event.preventDefault());
+
+  pad.addEventListener("pointermove", onPointerMove);
+  pad.addEventListener("pointerdown", onPointerDown);
+  pad.addEventListener("pointerup", onPointerUp);
+  pad.addEventListener("pointercancel", onPointerCancel);
+  pad.addEventListener("lostpointercapture", (event) => {
+    if (state.activePointers.has(event.pointerId)) {
+      releasePointer(event, "up");
+    }
+  });
+  pad.addEventListener("pointerleave", () => {
+    if (state.activePointers.size === 0) hideDot();
+  });
+  pad.addEventListener("contextmenu", onContextMenu);
+  pad.addEventListener("auxclick", (event) => event.preventDefault());
+  pad.addEventListener("wheel", onWheel, { passive: false });
+
+  window.addEventListener("resize", onViewportChange);
+  window.addEventListener("orientationchange", () => {
+    window.setTimeout(onViewportChange, 250);
+  });
+  window.visualViewport?.addEventListener("resize", onViewportChange);
+  document.addEventListener("fullscreenchange", () => {
+    updateFullscreenButton();
+    if (document.fullscreenElement) {
+      lockLandscape();
+    } else {
+      unlockOrientation();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && state.connected) {
+      requestWakeLock();
+      sendHello();
+    }
+  });
+  window.addEventListener("beforeunload", () => {
+    state.ws?.close();
+  });
+
+  updateClickToggle();
+  updateFullscreenButton();
+  loadInfo();
+
+  if (!window.isSecureContext) {
+    specTransport.textContent = "WebSocket";
+  }
+})();
