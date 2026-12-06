@@ -901,6 +901,138 @@ h1 em {
   }
 }
 
+/* ------------------------------------------------------------ reconnect */
+
+.reconnect-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  pointer-events: auto;
+  background:
+    radial-gradient(circle at 50% 40%, rgba(216, 255, 92, 0.06), transparent 44%),
+    rgba(3, 5, 7, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.reconnect-layer[hidden] {
+  display: none;
+}
+
+.reconnect-dialog {
+  width: min(430px, 92vw);
+  padding: 26px;
+  border: 1px solid rgba(216, 255, 92, 0.2);
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(16, 22, 14, 0.98), rgba(7, 10, 9, 0.98));
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.58);
+  animation: reconnect-in 0.24s ease-out both;
+}
+
+.reconnect-dialog .eyebrow {
+  margin: 0 0 14px;
+}
+
+.reconnect-dialog h2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: clamp(28px, 7vw, 40px);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+
+.reconnect-copy {
+  margin: 16px 0 0;
+  color: #aab4a7;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.reconnect-keyboard {
+  margin: 10px 0 0;
+  color: var(--acid);
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.6;
+}
+
+.reconnect-countdown {
+  min-height: 18px;
+  margin: 18px 0 0;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.reconnect-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 18px;
+}
+
+.reconnect-primary,
+.reconnect-secondary {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.reconnect-primary {
+  border: 1px solid var(--acid);
+  background: var(--acid);
+  color: #080b06;
+}
+
+.reconnect-primary:hover {
+  background: #e7ff9a;
+  border-color: #e7ff9a;
+}
+
+.reconnect-secondary {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: #aab4a7;
+}
+
+.reconnect-secondary:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  color: var(--ink);
+}
+
+.reconnect-primary:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.reconnect-primary:focus-visible,
+.reconnect-secondary:focus-visible {
+  outline: 2px solid var(--acid);
+  outline-offset: 3px;
+}
+
+@keyframes reconnect-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 /* --------------------------------------------------------------- toast */
 
 .toast {

@@ -25,6 +25,13 @@
   const backButton = $("backButton");
   const forwardButton = $("forwardButton");
   const mouseMonitorTrack = $("mouseMonitorTrack");
+  const reconnectLayer = $("reconnectLayer");
+  const reconnectTitle = $("reconnectTitle");
+  const reconnectMessage = $("reconnectMessage");
+  const reconnectKeyboard = $("reconnectKeyboard");
+  const reconnectCountdown = $("reconnectCountdown");
+  const reconnectNowBtn = $("reconnectNowBtn");
+  const reconnectCancelBtn = $("reconnectCancelBtn");
 
   const storageKey = "openmouth.clickSync";
 
@@ -59,6 +66,12 @@
     inputReason: "",
     inputWarned: false,
     keyboardActive: false,
+    keyboardDesired: false,
+    autoReconnect: false,
+    reconnectAttempt: 0,
+    reconnectTimer: 0,
+    reconnectCountdownTimer: 0,
+    reconnectDeadline: 0,
   };
 
   function readBool(key, fallback) {
@@ -588,19 +601,113 @@
     setButtonBusy(false, "重新连接");
   }
 
+  function stopReconnectTimers() {
+    window.clearTimeout(state.reconnectTimer);
+    window.clearInterval(state.reconnectCountdownTimer);
+    state.reconnectTimer = 0;
+    state.reconnectCountdownTimer = 0;
+    state.reconnectDeadline = 0;
+  }
+
+  function hideReconnectLayer() {
+    reconnectLayer.hidden = true;
+    reconnectNowBtn.disabled = false;
+  }
+
+  function updateReconnectCountdown() {
+    if (reconnectLayer.hidden) return;
+    const remaining = Math.max(0, state.reconnectDeadline - Date.now());
+    if (remaining <= 0) {
+      reconnectCountdown.textContent = "正在重连…";
+      return;
+    }
+    reconnectCountdown.textContent = `${Math.ceil(remaining / 1000)} 秒后自动重连`;
+  }
+
+  function showReconnectModal(reason) {
+    reconnectLayer.hidden = false;
+    reconnectTitle.textContent = "连接已断开";
+    reconnectMessage.textContent = reason || "连接已断开，正在自动重新连接电脑…";
+    reconnectKeyboard.hidden = !state.keyboardDesired;
+    reconnectNowBtn.disabled = state.connecting;
+    if (!state.connecting) reconnectNowBtn.focus({ preventScroll: true });
+  }
+
+  function scheduleAutoReconnect(reason) {
+    if (!state.autoReconnect) return;
+    stopReconnectTimers();
+    state.reconnectAttempt += 1;
+    const delay = Math.min(1000 * 2 ** Math.min(state.reconnectAttempt - 1, 3), 8000);
+    state.reconnectDeadline = Date.now() + delay;
+    showReconnectModal(reason);
+    updateReconnectCountdown();
+    state.reconnectCountdownTimer = window.setInterval(updateReconnectCountdown, 200);
+    state.reconnectTimer = window.setTimeout(() => {
+      stopReconnectTimers();
+      connect({ auto: true });
+    }, delay);
+  }
+
+  function retryReconnectNow() {
+    if (!state.autoReconnect || state.connecting || state.connected) return;
+    stopReconnectTimers();
+    reconnectNowBtn.disabled = true;
+    reconnectCountdown.textContent = "正在重连…";
+    connect({ auto: true });
+  }
+
+  function cancelAutoReconnect() {
+    state.autoReconnect = false;
+    state.keyboardDesired = false;
+    stopReconnectTimers();
+    hideReconnectLayer();
+    setButtonBusy(false, "开始控制");
+    setStatus("已取消自动重连。", "error");
+    exitFullscreen();
+    if (state.ws && !state.connected) {
+      state.intentionalClose = true;
+      try {
+        state.ws.close(1000, "cancel reconnect");
+      } catch (_) {
+        state.ws = null;
+        finalizeDisconnect();
+      }
+    }
+  }
+
+  function restoreKeyboardAfterReconnect() {
+    if (!state.keyboardDesired || state.keyboardActive) return;
+    setKeyboardActive(true, true);
+  }
+
   function handleClose(event) {
     const wasIntentional = state.intentionalClose;
     const hadConnected = state.hadConnected;
     const refused = Boolean(state.connectError);
+    const shouldAutoReconnect = !wasIntentional && state.autoReconnect;
     state.ws = null;
     state.intentionalClose = false;
     state.hadConnected = false;
     finalizeDisconnect();
 
     if (wasIntentional) {
+      stopReconnectTimers();
+      hideReconnectLayer();
       setStatus("已断开连接。");
       setButtonBusy(false, "开始控制");
       exitFullscreen();
+      return;
+    }
+
+    if (shouldAutoReconnect) {
+      let reason = "连接已断开，正在自动重新连接电脑…";
+      if (refused && state.connectError) {
+        reason = state.connectError;
+      } else if (!hadConnected) {
+        reason = "无法连接服务器，正在自动重试…";
+      }
+      state.connectError = "";
+      scheduleAutoReconnect(reason);
       return;
     }
 
@@ -615,37 +722,59 @@
     showToast(refused ? "连接被拒绝" : "连接已断开", "error", 3000);
   }
 
-  function connect() {
+  function connect({ auto = false } = {}) {
     if (state.connecting || state.connected) return;
     state.connecting = true;
     state.intentionalClose = false;
     state.hadConnected = false;
     state.connectError = "";
-    setButtonBusy(true, "连接中…");
-    setStatus("正在建立 WebSocket 连接…");
 
-    enterFullscreen();
+    if (auto) {
+      stopReconnectTimers();
+      reconnectNowBtn.disabled = true;
+      reconnectMessage.textContent = "正在重新连接电脑…";
+      reconnectCountdown.textContent = "正在重连…";
+    } else {
+      state.autoReconnect = true;
+      state.reconnectAttempt = 0;
+      stopReconnectTimers();
+      hideReconnectLayer();
+      setButtonBusy(true, "连接中…");
+      setStatus("正在建立 WebSocket 连接…");
+      enterFullscreen();
+    }
 
     let ws;
     try {
       ws = new WebSocket(websocketUrl());
     } catch (error) {
       state.connecting = false;
-      setButtonBusy(false, "重新连接");
-      setStatus(`无法创建连接：${error.message}`, "error");
+      if (state.autoReconnect) {
+        scheduleAutoReconnect(`无法创建连接：${error.message}`);
+      } else {
+        setButtonBusy(false, "重新连接");
+        setStatus(`无法创建连接：${error.message}`, "error");
+      }
       return;
     }
     state.ws = ws;
 
     const timeout = window.setTimeout(() => {
       if (!state.connected && ws.readyState === WebSocket.CONNECTING) {
-        setStatus("连接超时，请检查服务器地址。", "error");
+        if (state.autoReconnect) {
+          reconnectCountdown.textContent = "连接超时，准备重试…";
+        } else {
+          setStatus("连接超时，请检查服务器地址。", "error");
+        }
         ws.close();
       }
     }, 7000);
 
     ws.addEventListener("open", () => {
       window.clearTimeout(timeout);
+      const reconnected = state.reconnectAttempt > 0;
+      stopReconnectTimers();
+      hideReconnectLayer();
       state.connected = true;
       state.connecting = false;
       state.hadConnected = true;
@@ -661,15 +790,19 @@
       connectLayer.classList.add("is-hidden");
       hud.hidden = false;
       resetMouseMonitor();
+      state.reconnectAttempt = 0;
       hideDot();
       syncConsoleLayout();
       requestAnimationFrame(syncConsoleLayout);
+      restoreKeyboardAfterReconnect();
       setButtonBusy(false, "重新连接");
       setStatus("");
       sendHello();
       startHeartbeat();
       requestWakeLock();
-      showToast("已连接 · 移动鼠标控制电脑");
+      showToast(
+        reconnected ? "已恢复连接 · 移动鼠标控制电脑" : "已连接 · 移动鼠标控制电脑"
+      );
       window.setTimeout(() => {
         if (state.connected && window.matchMedia?.("(orientation: portrait)").matches) {
           showToast("建议横屏使用；如果未自动旋转，请手动旋转手机", "", 4200);
@@ -681,7 +814,11 @@
 
     ws.addEventListener("error", () => {
       if (!state.connected) {
-        setStatus("连接失败，请确认服务器仍在运行。", "error");
+        if (state.autoReconnect) {
+          reconnectCountdown.textContent = "连接失败，准备重试…";
+        } else {
+          setStatus("连接失败，请确认服务器仍在运行。", "error");
+        }
       }
     });
 
@@ -692,6 +829,10 @@
   }
 
   function disconnect() {
+    state.autoReconnect = false;
+    state.keyboardDesired = false;
+    stopReconnectTimers();
+    hideReconnectLayer();
     releaseAllSideButtons();
     if (state.keyboardActive) setKeyboardActive(false);
     if (!state.ws) {
@@ -763,7 +904,8 @@
 
   function toggleKeyboard() {
     if (!state.connected) return;
-    setKeyboardActive(!state.keyboardActive);
+    state.keyboardDesired = !state.keyboardActive;
+    setKeyboardActive(state.keyboardDesired);
   }
 
   function onKeyboardDown(event) {
@@ -1009,7 +1151,7 @@
 
   // ------------------------------------------------------------------ wire
 
-  connectBtn.addEventListener("click", connect);
+  connectBtn.addEventListener("click", () => connect());
   disconnectBtn.addEventListener("click", disconnect);
   clickToggle.addEventListener("click", toggleClickSync);
   fsBtn.addEventListener("click", toggleFullscreen);
@@ -1030,6 +1172,8 @@
     event.preventDefault();
     fireSideButton(4);
   });
+  reconnectNowBtn.addEventListener("click", retryReconnectNow);
+  reconnectCancelBtn.addEventListener("click", cancelAutoReconnect);
 
   window.addEventListener("keydown", onKeyboardDown, true);
   window.addEventListener("keyup", onKeyboardUp, true);
@@ -1048,7 +1192,10 @@
   }
   window.addEventListener("blur", () => {
     releaseAllSideButtons();
-    if (state.keyboardActive) setKeyboardActive(false);
+    if (state.keyboardActive) {
+      state.keyboardDesired = false;
+      setKeyboardActive(false);
+    }
   });
   document.addEventListener("pointerdown", () => {
     if (!state.keyboardActive) return;
@@ -1088,12 +1235,14 @@
       lockLandscape();
     } else {
       unlockOrientation();
+      state.keyboardDesired = false;
       setKeyboardActive(false, true);
     }
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
       releaseAllSideButtons();
+      state.keyboardDesired = false;
       setKeyboardActive(false, true);
       return;
     }

@@ -139,6 +139,20 @@
       </div>
     </div>
 
+    <section class="reconnect-layer" id="reconnectLayer" hidden>
+      <div class="reconnect-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reconnectTitle" aria-describedby="reconnectMessage">
+        <p class="eyebrow"><span>02</span> CONNECTION LOST</p>
+        <h2 id="reconnectTitle">连接已断开</h2>
+        <p class="reconnect-copy" id="reconnectMessage">正在自动重新连接电脑…</p>
+        <p class="reconnect-keyboard" id="reconnectKeyboard" hidden>键盘捕获状态会保留，重连成功后自动恢复。</p>
+        <p class="reconnect-countdown" id="reconnectCountdown" role="status" aria-live="polite"></p>
+        <div class="reconnect-actions">
+          <button class="reconnect-primary" id="reconnectNowBtn" type="button">立即重连</button>
+          <button class="reconnect-secondary" id="reconnectCancelBtn" type="button">取消自动重连</button>
+        </div>
+      </div>
+    </section>
+
     <div class="key-sink" id="keySink" tabindex="0" role="application" aria-label="实体键盘捕获区"></div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
