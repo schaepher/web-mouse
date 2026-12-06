@@ -673,6 +673,7 @@ h1 em {
   gap: 6px;
   padding: 0 13px;
   cursor: pointer;
+  touch-action: manipulation;
   transition:
     background 0.2s ease,
     color 0.2s ease,
@@ -761,6 +762,77 @@ h1 em {
 
 .side-action.is-active .side-arrow {
   color: #080b06;
+}
+
+.mouse-monitor {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: rgba(8, 11, 13, 0.6);
+  overflow: hidden;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: #8d978b;
+}
+
+.mouse-monitor-label {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  color: var(--acid);
+  letter-spacing: 0.06em;
+}
+
+.monitor-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--acid);
+  box-shadow: 0 0 7px rgba(216, 255, 92, 0.6);
+}
+
+.mouse-monitor-track {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.mouse-monitor-track::-webkit-scrollbar {
+  display: none;
+}
+
+.mouse-monitor-empty {
+  color: var(--faint);
+}
+
+.mouse-event {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.025);
+  color: #aeb8aa;
+  white-space: nowrap;
+}
+
+.mouse-event.is-side {
+  border-color: rgba(216, 255, 92, 0.4);
+  color: var(--acid);
+}
+
+.mouse-event.is-send {
+  background: rgba(216, 255, 92, 0.14);
+  color: var(--acid);
 }
 
 .keyboard-action.is-active {
@@ -1023,6 +1095,21 @@ body.connected .toast {
 
   .side-arrow {
     font-size: 12px;
+  }
+
+  .mouse-monitor {
+    height: 24px;
+    padding: 0 7px;
+    gap: 6px;
+    font-size: 8px;
+  }
+
+  .mouse-monitor-label {
+    gap: 4px;
+  }
+
+  .mouse-event {
+    padding: 2px 6px;
   }
 
   .hud-btn.icon {

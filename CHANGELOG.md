@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
+### Added
+
+- 顶部鼠标事件监视器，捕获并显示鼠标按键和滚轮原始事件
+- 显示 `pointerdown/up`、`mousedown/up`、`click`、`auxclick`、`contextmenu`、`wheel`
+- 显示 `button` 编号和 `buttons` 位掩码，便于识别侧键
+- 顶部侧键按钮触发时写入 `send X1/X2` 诊断事件
+
 ## [0.6.1] - 2026-12-06
 
 ### Added

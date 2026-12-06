@@ -24,6 +24,7 @@
   const keySink = $("keySink");
   const backButton = $("backButton");
   const forwardButton = $("forwardButton");
+  const mouseMonitorTrack = $("mouseMonitorTrack");
 
   const storageKey = "openmouth.clickSync";
 
@@ -46,6 +47,7 @@
     sideTimers: new Map(),
     sideFlashTimers: new Map(),
     sideHandledAt: new Map(),
+    mouseLog: [],
     clickSync: readBool(storageKey, true),
     heartbeat: 0,
     lastPong: 0,
@@ -234,6 +236,54 @@
     return button === 3 || button === 4;
   }
 
+  function renderMouseMonitor() {
+    if (!mouseMonitorTrack) return;
+    mouseMonitorTrack.replaceChildren();
+    if (state.mouseLog.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "mouse-monitor-empty";
+      empty.textContent = "点击鼠标按键查看原始事件…";
+      mouseMonitorTrack.appendChild(empty);
+      return;
+    }
+    for (const entry of state.mouseLog) {
+      const chip = document.createElement("span");
+      chip.className = "mouse-event";
+      if (entry.side) chip.classList.add("is-side");
+      if (entry.send) chip.classList.add("is-send");
+      chip.textContent = entry.text;
+      mouseMonitorTrack.appendChild(chip);
+    }
+    mouseMonitorTrack.scrollLeft = mouseMonitorTrack.scrollWidth;
+  }
+
+  function addMouseEvent(text, { side = false, send = false } = {}) {
+    state.mouseLog.push({ text, side, send });
+    if (state.mouseLog.length > 12) state.mouseLog.shift();
+    renderMouseMonitor();
+  }
+
+  function resetMouseMonitor() {
+    state.mouseLog = [];
+    renderMouseMonitor();
+  }
+
+  function onMouseCapture(event) {
+    if (!state.connected) return;
+    if (event.type.startsWith("pointer") && event.pointerType && event.pointerType !== "mouse") {
+      return;
+    }
+    let text;
+    if (event.type === "wheel") {
+      text = `wheel dx=${Math.round(event.deltaX)} dy=${Math.round(event.deltaY)}`;
+    } else {
+      const button = Number.isFinite(event.button) ? event.button : -1;
+      const buttons = Number.isFinite(event.buttons) ? event.buttons : 0;
+      text = `${event.type} button=${button} buttons=${buttons}`;
+    }
+    addMouseEvent(text, { side: isSideButton(event.button) });
+  }
+
   function sideButtonElement(button) {
     if (button === 3) return backButton;
     if (button === 4) return forwardButton;
@@ -267,6 +317,7 @@
     const point = { x: state.lastPoint.x, y: state.lastPoint.y };
     sendButton(point, button, "down");
     sendButton(point, button, "up");
+    addMouseEvent(`send ${button === 3 ? "X1" : "X2"}`, { side: true, send: true });
     flashSideButton(button);
   }
 
@@ -609,6 +660,7 @@
       document.body.classList.add("connected");
       connectLayer.classList.add("is-hidden");
       hud.hidden = false;
+      resetMouseMonitor();
       hideDot();
       syncConsoleLayout();
       requestAnimationFrame(syncConsoleLayout);
@@ -981,6 +1033,19 @@
 
   window.addEventListener("keydown", onKeyboardDown, true);
   window.addEventListener("keyup", onKeyboardUp, true);
+  for (const type of [
+    "pointerdown",
+    "pointerup",
+    "mousedown",
+    "mouseup",
+    "click",
+    "dblclick",
+    "auxclick",
+    "contextmenu",
+    "wheel",
+  ]) {
+    window.addEventListener(type, onMouseCapture, true);
+  }
   window.addEventListener("blur", () => {
     releaseAllSideButtons();
     if (state.keyboardActive) setKeyboardActive(false);
@@ -1047,6 +1112,7 @@
   updateClickToggle();
   updateFullscreenButton();
   syncConsoleLayout();
+  renderMouseMonitor();
   loadInfo();
 
   if (!window.isSecureContext) {
