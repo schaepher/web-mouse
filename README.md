@@ -10,7 +10,9 @@
 前端资源嵌入单个可执行文件，运行时不需要 Python、Node.js 或浏览器插件。
 
 - Go + MyGo 原生托盘，常驻通知区域
-- 托盘菜单支持：打开控制页、复制手机地址、开机启动、退出
+- 托盘菜单支持：打开控制页、复制手机地址、监听设置、开机启动、退出
+- MyGo 原生设置窗口，可修改监听地址与端口并立即重启服务
+- 配置持久化到当前用户配置目录，下次启动自动使用
 - 开机启动使用当前用户注册表 Run 项，可在菜单中随时开关
 - HTTP 静态页面 + 同端口 WebSocket 实时坐标
 - 手机端全屏绝对坐标映射，带自定义光标
@@ -71,8 +73,38 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 | --- | --- |
 | 打开控制页 | 用默认浏览器打开本机控制页 |
 | 手机访问（点击复制） | 复制手机可访问的局域网 URL |
+| 监听设置… | 打开原生设置窗口，修改监听地址和端口 |
 | 开机启动 | 开关当前用户的登录启动项，状态会写入注册表 Run 项 |
 | 退出 | 停止 HTTP/WebSocket 服务并退出托盘 |
+
+### 监听设置
+
+托盘菜单「监听设置…」会打开 MyGo 绘制的原生窗口。可以填写：
+
+- **监听地址**：`0.0.0.0` 表示所有网卡，`127.0.0.1` 表示仅本机，也可以填指定网卡 IP
+- **端口**：`1-65535`
+
+点「保存并应用」后会保存配置并**立即重启 HTTP/WebSocket 服务**。已经连接的手机会
+断开，需要用托盘里新的地址重新打开页面。若新端口无法监听，程序会尝试恢复原来的
+监听并显示错误。
+
+配置保存在：
+
+```text
+%APPDATA%\OpenMouth\config.json
+```
+
+示例：
+
+```json
+{
+  "host": "0.0.0.0",
+  "port": 8080
+}
+```
+
+启动时命令行 `--host` / `--port` 会覆盖配置文件中的值；在设置窗口保存后，当前值
+会写回配置文件。
 
 开机启动指向**当前 exe 的绝对路径**。移动或重命名 `OpenMouth.exe` 后，请在托盘中
 关闭再重新开启「开机启动」。通过 `go run .` 启动的是临时构建产物，请勿使用该模式
@@ -148,7 +180,7 @@ Windows 的鼠标输入属于具体的登录会话。如果服务由 Session 0 �
 ## 命令行参数
 
 ```text
-OpenMouth.exe [--host 0.0.0.0] [--port 8080] [--no-open]
+OpenMouth.exe [--host 0.0.0.0] [--port 8080] [--no-open] [--settings]
 OpenMouth.exe --version
 
 # 开发调试（有控制台输出）
@@ -158,9 +190,10 @@ go run . --probe
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
-| `--host` | `0.0.0.0` | 监听地址；只允许本机可用 `127.0.0.1` |
-| `--port` | `8080` | HTTP 和 WebSocket 共用端口 |
+| `--host` | 配置文件 / `0.0.0.0` | 监听地址；只允许本机可用 `127.0.0.1` |
+| `--port` | 配置文件 / `8080` | HTTP 和 WebSocket 共用端口 |
 | `--no-open` | 关闭 | 手动启动时不自动打开浏览器 |
+| `--settings` | 关闭 | 启动时直接打开监听设置窗口 |
 | `--server-only` | 关闭 | 不启动托盘/MyGo，前台运行服务，适合开发调试 |
 | `--probe` | 关闭 | 打印屏幕、光标和输入权限诊断后退出 |
 | `--version` | 关闭 | 打印版本 |
@@ -224,6 +257,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 本项目没有遥测、广告、统计脚本或外部 CDN，页面资源全部编译进 exe。
 - 运行日志只输出到启动它的终端；项目不会上传日志、设备信息或鼠标数据。
 - 开机启动设置只在本机注册表保存一个 Run 项，可在托盘中关闭。
+- 监听配置文件只包含地址和端口，保存在当前用户的 `%APPDATA%\OpenMouth\config.json`。
 - 提交 Issue、截图或日志前，请删除真实局域网 IP、主机名、用户名、文件路径
   和其他可识别信息。预览截图使用模拟数据。
 
@@ -252,7 +286,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 服务端欢迎消息：
 
 ```json
-{"type":"welcome","name":"OpenMouth","version":"0.2.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
+{"type":"welcome","name":"OpenMouth","version":"0.3.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
 ```
 
 - `input.available` 表示服务端当前会话是否允许注入鼠标；如果启动会话不对，
@@ -276,12 +310,14 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 
 ```text
 项目根目录/
-├─ main.go                   # 托盘、命令行、应用生命周期、开机启动
+├─ main.go                   # 托盘、命令行、应用生命周期
+├─ tray.go                   # MyGo 托盘菜单、设置窗口、运行时重启
+├─ config.go                 # 监听配置读写
 ├─ server.go                 # HTTP + WebSocket 服务
 ├─ mouse.go / mouse_windows.go / mouse_other.go
 │                            # 坐标映射与 Win32 鼠标控制
 ├─ assets.go / version.go    # 内嵌前端与版本
-├─ server_test.go / mouse_test.go
+├─ server_test.go / mouse_test.go / config_test.go
 ├─ static/
 │  ├─ index.html
 │  ├─ style.css
@@ -310,7 +346,8 @@ go vet ./...
 ```
 
 测试使用假的鼠标控制器，不会移动真实光标；覆盖归一化映射、静态资源/信息接口、
-WebSocket 握手与 Origin 校验、移动/按键/滚轮消息，以及断开时按键释放。
+WebSocket 握手与 Origin 校验、移动/按键/滚轮消息、断开时按键释放，以及监听配置
+的读写和校验。
 
 开发约定、手工测试清单和提交注意事项见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
@@ -326,6 +363,8 @@ WebSocket 握手与 Origin 校验、移动/按键/滚轮消息，以及断开时
 - 如果手机浏览器把蓝牙鼠标事件合并/降频，移动可能不如原生触控板跟手；本项目
   已用 `requestAnimationFrame` 合并发送，尽量降低延迟。
 - 开机启动项保存的是当前 exe 路径；移动程序后需要重新设置。
+- 修改监听地址或端口会重启服务，已连接的手机会断开，需要重新访问新地址。
+- 配置文件损坏或端口非法时，启动会回退到默认 `0.0.0.0:8080`。
 - 托盘应用使用 `-H=windowsgui` 构建，没有控制台窗口；调试请使用
   `go run . --server-only` 或 `go run . --probe`。
 
