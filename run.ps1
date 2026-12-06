@@ -1,67 +1,55 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    Start the OpenMouth mouse bridge on Windows.
+    Build and launch OpenMouth, or run the server in the foreground for development.
 
 .EXAMPLE
     .\run.ps1
     .\run.ps1 -Port 8081
-    .\run.ps1 -BindAddress 127.0.0.1
+    .\run.ps1 -ServerOnly
 #>
 [CmdletBinding()]
 param(
     [int]$Port = 8080,
     [string]$BindAddress = "0.0.0.0",
-    [switch]$VerboseLog
+    [switch]$ServerOnly,
+    [switch]$NoOpen
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-$server = Join-Path $root "server.py"
+Set-Location $root
 
-function Find-Python {
-    $py = Get-Command py.exe -ErrorAction SilentlyContinue
-    if ($py) {
-        return @{ Exe = $py.Source; Prefix = @("-3") }
-    }
-
-    $python = Get-Command python.exe -ErrorAction SilentlyContinue
-    if ($python) {
-        return @{ Exe = $python.Source; Prefix = @() }
-    }
-
-    $patterns = @(
-        (Join-Path $env:LOCALAPPDATA "Programs\Python\Python*\python.exe"),
-        (Join-Path $env:ProgramFiles "Python*\python.exe"),
-        "C:\Python*\python.exe"
+function Find-Go {
+    $go = Get-Command go.exe -ErrorAction SilentlyContinue
+    if ($go) { return $go.Source }
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA "Programs\Go\bin\go.exe"),
+        (Join-Path $env:ProgramFiles "Go\bin\go.exe"),
+        "C:\Go\bin\go.exe"
     )
-    foreach ($pattern in $patterns) {
-        $found = Get-ChildItem $pattern -ErrorAction SilentlyContinue |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-        if ($found) {
-            return @{ Exe = $found.FullName; Prefix = @() }
-        }
+    foreach ($candidate in $candidates) {
+        if (Test-Path $candidate) { return $candidate }
     }
     return $null
 }
 
-$python = Find-Python
-if (-not $python) {
-    Write-Host "Python 3.9+ was not found." -ForegroundColor Red
-    Write-Host "Install it from https://www.python.org/downloads/windows/ and try again."
-    exit 1
+if ($ServerOnly) {
+    $go = Find-Go
+    if (-not $go) {
+        Write-Host "Go was not found. Install Go 1.27.3+ from https://go.dev/dl/" -ForegroundColor Red
+        exit 1
+    }
+    & $go run . --server-only --host $BindAddress --port $Port
+    exit $LASTEXITCODE
 }
 
-$arguments = @($python.Prefix) + @(
-    $server,
-    "--host", $BindAddress,
-    "--port", "$Port"
-)
-if ($VerboseLog) {
-    $arguments += "--verbose"
-}
+& (Join-Path $root "build.ps1")
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Host "Using $($python.Exe)" -ForegroundColor DarkGray
-& $python.Exe @arguments
-exit $LASTEXITCODE
+$exe = Join-Path $root "dist\OpenMouth.exe"
+$arguments = @("--host", $BindAddress, "--port", "$Port")
+if ($NoOpen) { $arguments += "--no-open" }
+
+Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $root
+Write-Host "OpenMouth started. Use the notification-area icon to open the page or exit." -ForegroundColor Green

@@ -16,10 +16,10 @@ body:
     validations:
       required: true
   - type: input
-    id: python
+    id: go
     attributes:
-      label: Python version
-      placeholder: "例如 3.13.7"
+      label: Go version
+      placeholder: "例如 1.27.3；使用预编译 exe 时填“未使用”"
     validations:
       required: true
   - type: input
@@ -34,7 +34,7 @@ body:
     attributes:
       label: Steps to reproduce
       placeholder: |
-        1. 启动 server.py
+        1. 启动 OpenMouth.exe
         2. 手机打开页面
         3. ...
     validations:

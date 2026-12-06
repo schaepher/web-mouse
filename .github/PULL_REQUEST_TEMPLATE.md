@@ -4,8 +4,10 @@
 
 ## Tests
 
-- [ ] `python -m unittest discover -s tests -v`
+- [ ] `go test ./...`
+- [ ] `go vet ./...`
 - [ ] 在真实 Windows 桌面和手机浏览器上手工验证（如适用）
+- [ ] 涉及托盘/开机启动时验证托盘菜单和退出流程（如适用）
 
 ## Privacy checklist
 

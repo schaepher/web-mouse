@@ -5,6 +5,23 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+### Changed
+
+- 服务端从 Python 重写为 Go，前端资源通过 `embed` 编入单个可执行文件
+- HTTP/WebSocket 协议保持兼容，前端页面无需改动
+- 使用 MyGo 提供 Windows 原生托盘图标与菜单
+- 使用 MyGo 的 `SetOpenAtLogin` / `OpenAtLogin` 管理当前用户的登录启动项
+- 新增托盘「打开控制页」「复制手机访问地址」「开机启动」「退出」
+- 新增 `--server-only`、`--no-open`、`--probe`、`--version` 命令行参数
+- 构建与 CI 切换到 Go 1.27.3+，增加 Go 单元测试与 WebSocket 测试
+- 更新 README、贡献指南、Issue/PR 模板和项目脚本
+
+### Removed
+
+- Python 服务端、Python 测试和 Python 启动脚本
+
 ## [0.1.0] - 2026-12-01
 
 ### Added

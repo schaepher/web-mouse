@@ -6,14 +6,20 @@
 把一台连着蓝牙鼠标的手机，变成 Windows 的**绝对定位鼠标**。手机浏览器打开网页，
 移动蓝牙鼠标，Windows 光标就会跳到虚拟桌面上的对应位置。
 
-- 纯 Python 标准库，无第三方依赖
+服务端使用 Go 编写，托盘由 [MyGo](https://github.com/egoist/mygo) 提供。
+前端资源嵌入单个可执行文件，运行时不需要 Python、Node.js 或浏览器插件。
+
+- Go + MyGo 原生托盘，常驻通知区域
+- 托盘菜单支持：打开控制页、复制手机地址、开机启动、退出
+- 开机启动使用当前用户注册表 Run 项，可在菜单中随时开关
 - HTTP 静态页面 + 同端口 WebSocket 实时坐标
 - 手机端全屏绝对坐标映射，带自定义光标
-- 全屏后自动请求锁定横屏；提供 PWA `orientation: landscape` 清单
-- 左键 / 右键 / 中键、滚轮同步（可关闭）
+- 全屏后自动请求锁定横屏；PWA manifest 声明 `orientation: landscape`
+- 左键 / 右键 / 中键、滚轮同步
 - 右下角快捷「右键」按钮，兼容只触发 `contextmenu` 的移动浏览器
 - 多显示器：映射整个 Windows 虚拟桌面
-- 跨站 WebSocket 防护、单页轻量 UI
+- 服务端可执行文件内嵌前端，移动 exe 后仍可运行（开机启动项需要重新设置）
+- 跨站 WebSocket 防护、无遥测
 
 > 灵感来源：[penput](https://docs.rs/crate/penput/latest)。
 
@@ -32,41 +38,54 @@
 
 要求：
 
-- Windows 10 / 11
-- Python 3.9+
+- Windows 10 / 11（仅 Windows）
+- 构建需要 **Go 1.27.3+**（MyGo 的要求）
 - 手机和电脑在同一个局域网（Wi-Fi）
 
-下载或克隆仓库后，在项目根目录、**要被控制的 Windows 电脑的交互式桌面**上运行：
+### 构建并启动
 
 ```powershell
 git clone https://github.com/schaepher/web-mouse.git
 cd web-mouse
-python server.py
+powershell -ExecutionPolicy Bypass -File .\run.ps1
 ```
 
-也可以双击 `start.bat`，或：
+也可以双击 `start.bat`；它会在需要时自动构建，然后启动托盘程序。
+
+手动构建：
 
 ```powershell
-.\run.ps1
-.\run.ps1 -Port 8081
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+.\dist\OpenMouth.exe
 ```
 
-启动后终端会打印类似内容：
+也可以双击 `build.bat`。如果 PowerShell 已经允许运行本地脚本，也可以直接
+执行 `.\build.ps1` / `.\run.ps1`。
 
-```text
-  OpenMouth 0.1.0  |  phone -> Windows mouse
-  ----------------------------------------------------
-  Open on your phone : http://<PC-IP>:8080
-                       http://127.0.0.1:8080
-```
+`build.ps1` 使用 `CGO_ENABLED=0`、`-H=windowsgui` 和 `-trimpath` 生成
+`dist\OpenMouth.exe`。应用启动后会常驻通知区域；手动启动时默认打开控制页。
+
+### 托盘菜单
+
+| 菜单 | 作用 |
+| --- | --- |
+| 打开控制页 | 用默认浏览器打开本机控制页 |
+| 手机访问（点击复制） | 复制手机可访问的局域网 URL |
+| 开机启动 | 开关当前用户的登录启动项，状态会写入注册表 Run 项 |
+| 退出 | 停止 HTTP/WebSocket 服务并退出托盘 |
+
+开机启动指向**当前 exe 的绝对路径**。移动或重命名 `OpenMouth.exe` 后，请在托盘中
+关闭再重新开启「开机启动」。通过 `go run .` 启动的是临时构建产物，请勿使用该模式
+设置开机启动；日常使用请运行 `dist\OpenMouth.exe`。
 
 ### 手机上使用
 
 1. 手机连上蓝牙鼠标（Android / iPadOS / iOS 支持鼠标的设备均可）。
-2. 手机浏览器访问终端打印的 `http://<电脑局域网 IP>:8080`。
-3. 点「开始控制」。允许全屏后，页面会建立 WebSocket，并尝试自动锁定横屏。
-4. 移动蓝牙鼠标，电脑光标同步移动；点击/滚轮默认同步到电脑。
-5. 点右上角「断开」结束控制。
+2. 在托盘菜单点「手机访问（点击复制）」，把地址发到手机，或直接在手机输入。
+3. 手机浏览器访问终端/托盘显示的 `http://<电脑局域网 IP>:8080`。
+4. 点「开始控制」。允许全屏后，页面会建立 WebSocket，并尝试自动锁定横屏。
+5. 移动蓝牙鼠标，电脑光标同步移动；点击/滚轮同步到电脑。
+6. 点页面右上角「断开」结束控制；托盘菜单「退出」则会停止服务。
 
 第一次启动时 Windows 防火墙可能弹窗，请允许**专用网络**。若没有弹窗但手机打不开，
 以管理员身份运行：
@@ -88,8 +107,8 @@ New-NetFirewallRule -DisplayName "OpenMouth" -Direction Inbound -Protocol TCP -L
 ## 原理与坐标
 
 浏览器不能读取手机操作系统的全局鼠标坐标，但页面全屏后，蓝牙鼠标在页面上的
-`pointermove` 事件就是可用的位置来源。服务端把视口归一化坐标映射到 Windows
-虚拟桌面：
+`pointermove` 事件就是可用的位置来源。Go 服务端把视口归一化坐标映射到 Windows
+虚拟桌面，再调用 Win32 `SetCursorPos`：
 
 ```text
 x = virtual_left + round(nx * (virtual_width  - 1))
@@ -105,38 +124,59 @@ y = virtual_top  + round(ny * (virtual_height - 1))
 ```
  Phone browser                         Windows PC
 ┌──────────────────┐   WebSocket   ┌───────────────────────┐
-│ full-screen page │ ────────────▶ │ server.py             │
-│ pointermove      │  normalized   │  → SetCursorPos       │
-│ (Bluetooth mouse)│  x/y, buttons │  → SendInput (clicks) │
-└──────────────────┘               └───────────────────────┘
-          ▲                                     │
-          └──────────── HTTP page ──────────────┘
+│ full-screen page │ ────────────▶ │ Go server             │
+│ pointermove      │  normalized   │  ├─ gorilla/websocket │
+│ (Bluetooth mouse)│  x/y, buttons │  ├─ net/http + embed  │
+└──────────────────┘               │  └─ Win32 SetCursorPos│
+          ▲                         │     SendInput         │
+          └──── HTTP page ──────────┴───────────────────────┘
+                                   MyGo tray: startup / exit
 ```
 
 ### 为什么要在“交互式桌面”里运行
 
 Windows 的鼠标输入属于具体的登录会话。如果服务由 Session 0 服务、某些远程代理或
 另一个 Windows 登录会话启动，`SetCursorPos` 可能没有权限，或只能操作那个不可见的
-桌面。请像普通程序一样，在你正在看的桌面里通过 `start.bat` / `run.ps1` 启动。
-服务启动时会做一次无位移的注入探测；失败时终端会显示警告，手机页面也会出现
-「无鼠标权限」提示。日志出现 `SetCursorPos failed ... interactive desktop session?`
-时，通常就是这个原因。
+桌面。请像普通程序一样，在你正在看的桌面里启动 OpenMouth。
+
+服务启动时会做一次无位移的注入探测；失败时 `/api/info` 的 `input.available` 为
+`false`，手机页面会显示「无鼠标权限」，托盘也会继续运行。此时请检查：
+是否运行在同一登录会话、是否有安全软件阻止模拟输入、可执行文件是否处于受限沙箱。
 
 ---
 
 ## 命令行参数
 
 ```text
-python server.py [--host 0.0.0.0] [--port 8080] [--verbose]
+OpenMouth.exe [--host 0.0.0.0] [--port 8080] [--no-open]
+OpenMouth.exe --version
+
+# 开发调试（有控制台输出）
+go run . --server-only [--host ...] [--port ...]
+go run . --probe
 ```
 
 | 参数 | 默认值 | 说明 |
 | --- | --- | --- |
 | `--host` | `0.0.0.0` | 监听地址；只允许本机可用 `127.0.0.1` |
 | `--port` | `8080` | HTTP 和 WebSocket 共用端口 |
-| `--verbose` | 关闭 | 输出 WebSocket / 静态资源调试日志 |
+| `--no-open` | 关闭 | 手动启动时不自动打开浏览器 |
+| `--server-only` | 关闭 | 不启动托盘/MyGo，前台运行服务，适合开发调试 |
+| `--probe` | 关闭 | 打印屏幕、光标和输入权限诊断后退出 |
+| `--version` | 关闭 | 打印版本 |
 
-`run.ps1` 对应参数为 `-Port`、`-BindAddress`、`-VerboseLog`。
+`build.ps1` 生成的是 `-H=windowsgui` 程序，没有控制台窗口；`--server-only`
+和 `--probe` 的输出请通过 `go run .` 或自行构建控制台版本查看。
+
+开发时建议：
+
+```powershell
+go run . --server-only
+go run . --server-only --port 8081
+go run . --probe
+```
+
+`--server-only` 模式会在当前控制台输出日志，按 Ctrl+C 退出。
 
 ---
 
@@ -152,6 +192,7 @@ python server.py [--host 0.0.0.0] [--port 8080] [--verbose]
 | 滚轮 | 同步垂直滚动；横向滚轮也支持 |
 | HUD「点击同步」 | 临时关闭/开启按键与滚轮同步 |
 | HUD「断开」 | 断开 WebSocket，释放所有按下的按键 |
+| 托盘「退出」 | 关闭 HTTP/WebSocket 服务并退出程序 |
 
 「点击同步」设置会保存在浏览器本地。建议进入全屏，否则手机地址栏会压缩可用映射区域。
 iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览器视口。
@@ -174,12 +215,15 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 页面没有登录/PIN。需要更强隔离时，使用防火墙限制来源 IP，或改成只监听
   `127.0.0.1` 后通过 SSH 端口转发访问。
 - 服务以当前用户权限运行；它不会也不能绕过 Windows 的 UAC/安全桌面。
+- 开机启动项写入当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，
+  仅影响当前用户，不请求管理员权限。
 - 安全报告方式见 [SECURITY.md](SECURITY.md)。
 
 ## 隐私说明
 
-- 本项目没有遥测、广告、统计脚本或外部 CDN，页面资源全部由本机 HTTP 服务提供。
+- 本项目没有遥测、广告、统计脚本或外部 CDN，页面资源全部编译进 exe。
 - 运行日志只输出到启动它的终端；项目不会上传日志、设备信息或鼠标数据。
+- 开机启动设置只在本机注册表保存一个 Run 项，可在托盘中关闭。
 - 提交 Issue、截图或日志前，请删除真实局域网 IP、主机名、用户名、文件路径
   和其他可识别信息。预览截图使用模拟数据。
 
@@ -187,7 +231,8 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 
 ## WebSocket 协议（供二次开发）
 
-连接：`ws://<host>:<port>/ws`。所有消息为 JSON 文本帧。
+连接：`ws://<host>:<port>/ws`。所有消息为 JSON 文本帧。服务端会校验
+`Origin` 与 `Host` 一致。
 
 客户端 → 服务端：
 
@@ -207,12 +252,11 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 服务端欢迎消息：
 
 ```json
-{"type":"welcome","name":"OpenMouth","version":"0.1.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
+{"type":"welcome","name":"OpenMouth","version":"0.2.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
 ```
 
 - `input.available` 表示服务端当前会话是否允许注入鼠标；如果启动会话不对，
   手机端会显示「无鼠标权限」提示。
-
 - 连接断开时，服务端会自动释放该连接仍按下的鼠标键，避免“卡住左键”。
 
 ---
@@ -222,7 +266,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 | 路径 | 说明 |
 | --- | --- |
 | `/` | 手机控制页面 |
-| `/api/info` | 主机屏幕、光标位置、当前控制端数量 |
+| `/api/info` | 主机屏幕、光标位置、输入权限、当前控制端数量 |
 | `/health` | `ok` 健康检查 |
 | `/ws` | WebSocket 控制通道 |
 
@@ -232,22 +276,28 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 
 ```text
 项目根目录/
-├─ server.py                 # HTTP + WebSocket + Win32 鼠标控制
+├─ main.go                   # 托盘、命令行、应用生命周期、开机启动
+├─ server.go                 # HTTP + WebSocket 服务
+├─ mouse.go / mouse_windows.go / mouse_other.go
+│                            # 坐标映射与 Win32 鼠标控制
+├─ assets.go / version.go    # 内嵌前端与版本
+├─ server_test.go / mouse_test.go
 ├─ static/
 │  ├─ index.html
 │  ├─ style.css
 │  ├─ app.js
 │  ├─ manifest.json
 │  ├─ icon-192.png / icon-512.png
+│  ├─ tray-32.png
 │  └─ favicon.svg
-├─ tests/test_server.py      # 坐标、WebSocket 帧、端到端协议测试
-├─ run.ps1 / start.bat       # Windows 启动脚本
-├─ tools/allow-firewall.ps1  # 可选防火墙规则
+├─ build.ps1 / build.bat / run.ps1 / start.bat
+├─ tools/allow-firewall.ps1
 ├─ docs/                     # 页面预览截图
 ├─ .github/                  # CI 与 Issue/PR 模板
 ├─ CONTRIBUTING.md
 ├─ SECURITY.md
 ├─ CHANGELOG.md
+├─ go.mod / go.sum
 ├─ LICENSE
 └─ README.md
 ```
@@ -255,17 +305,19 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 ## 开发与测试
 
 ```powershell
-python -m unittest discover -s tests -v
+go test ./...
+go vet ./...
 ```
 
-测试使用假的鼠标控制器，不会移动真实光标；覆盖归一化映射、路径穿越防护、
-WebSocket 握手/帧解析、移动/按键/滚轮消息，以及断开时按键释放。
+测试使用假的鼠标控制器，不会移动真实光标；覆盖归一化映射、静态资源/信息接口、
+WebSocket 握手与 Origin 校验、移动/按键/滚轮消息，以及断开时按键释放。
 
 开发约定、手工测试清单和提交注意事项见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 已知限制
 
 - 仅支持 Windows（使用 Win32 `SetCursorPos` / `SendInput`）。
+- 构建依赖 MyGo 当前要求的 Go 1.27.3+；运行时不需要 Go。
 - 自动横屏依赖 Screen Orientation API：必须已进入全屏，且部分浏览器/系统不支持；
   不支持时请手动旋转手机。
 - 浏览器只能拿到页面内的指针事件，不能拿到手机系统级全局坐标；因此页面必须
@@ -273,7 +325,9 @@ WebSocket 握手/帧解析、移动/按键/滚轮消息，以及断开时按键�
 - 不能控制以管理员身份运行的程序的安全桌面/UAC 界面（Windows 输入隔离）。
 - 如果手机浏览器把蓝牙鼠标事件合并/降频，移动可能不如原生触控板跟手；本项目
   已用 `requestAnimationFrame` 合并发送，尽量降低延迟。
-- 暂停/切后台后浏览器可能断开 WebSocket，回到页面点击重连即可。
+- 开机启动项保存的是当前 exe 路径；移动程序后需要重新设置。
+- 托盘应用使用 `-H=windowsgui` 构建，没有控制台窗口；调试请使用
+  `go run . --server-only` 或 `go run . --probe`。
 
 ## License
 
@@ -287,5 +341,6 @@ MIT，详见 [LICENSE](LICENSE)。
 
 ## 致谢
 
+- 托盘与开机启动：[MyGo](https://github.com/egoist/mygo)
+- WebSocket：[gorilla/websocket](https://github.com/gorilla/websocket)
 - 坐标映射思路参考了 [penput](https://docs.rs/crate/penput/latest)。
-- 项目没有第三方运行时依赖。

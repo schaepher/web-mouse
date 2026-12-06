@@ -1,6 +1,6 @@
 * text=auto
 
-*.py text eol=lf
+*.go text eol=lf
 *.js text eol=lf
 *.css text eol=lf
 *.html text eol=lf
@@ -9,6 +9,8 @@
 *.svg text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+*.mod text eol=lf
+*.sum text eol=lf
 *.ps1 text eol=crlf
 *.bat text eol=crlf
 *.cmd text eol=crlf
@@ -18,3 +20,4 @@
 *.jpeg binary
 *.webp binary
 *.ico binary
+*.exe binary
