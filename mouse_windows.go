@@ -18,7 +18,11 @@ const (
 	smCVirtualScreen  = 78
 	smCVirtualScreenH = 79
 
-	inputMouse = 0
+	inputMouse    = 0
+	inputKeyboard = 1
+
+	keyEventExtended = 0x0001
+	keyEventKeyUp    = 0x0002
 
 	mouseEventLeftDown   = 0x0002
 	mouseEventLeftUp     = 0x0004
@@ -60,6 +64,14 @@ type winInput struct {
 	Mi   winMouseInput
 }
 
+type winKeyboardInput struct {
+	Vk        uint16
+	Scan      uint16
+	Flags     uint32
+	Time      uint32
+	ExtraInfo uintptr
+}
+
 type windowsMouse struct {
 	mu          sync.Mutex
 	bounds      screenBounds
@@ -67,9 +79,10 @@ type windowsMouse struct {
 	available   bool
 	reason      string
 	lastWarning time.Time
+	pressedKeys map[string]bool
 }
 
-func newMouseController() (mouseController, error) {
+func newInputController() (inputController, error) {
 	for name, proc := range map[string]*syscall.LazyProc{
 		"SetCursorPos":     procSetCursorPos,
 		"GetCursorPos":     procGetCursorPos,
@@ -88,7 +101,10 @@ func newMouseController() (mouseController, error) {
 		_, _, _ = procSetProcessDPIAware.Call()
 	}
 
-	m := &windowsMouse{available: true}
+	m := &windowsMouse{
+		available:   true,
+		pressedKeys: make(map[string]bool),
+	}
 	m.bounds = m.readBounds()
 	m.boundsAt = time.Now()
 	m.probe()
@@ -246,6 +262,66 @@ func (m *windowsMouse) sendInput(flags uint32, data uint32) error {
 			Flags:     flags,
 		},
 	}
+	r, _, err := procSendInput.Call(
+		1,
+		uintptr(unsafe.Pointer(&in)),
+		unsafe.Sizeof(in),
+	)
+	if r != 1 {
+		return win32Error("SendInput", err)
+	}
+	return nil
+}
+
+func (m *windowsMouse) Key(code string, down, repeat bool) bool {
+	info, ok := keyInfoFor(code)
+	if !ok {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	err := m.sendKeyboard(info, down)
+	if err == nil && down {
+		m.pressedKeys[code] = true
+	}
+	if !down {
+		delete(m.pressedKeys, code)
+	}
+	m.setInjectionResult(err)
+	return err == nil
+}
+
+func (m *windowsMouse) ReleaseKeys() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var firstErr error
+	for code := range m.pressedKeys {
+		info, ok := keyInfoFor(code)
+		if !ok {
+			continue
+		}
+		if err := m.sendKeyboard(info, false); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	m.pressedKeys = make(map[string]bool)
+	m.setInjectionResult(firstErr)
+	return firstErr == nil
+}
+
+func (m *windowsMouse) sendKeyboard(info keyInfo, down bool) error {
+	var flags uint32
+	if !down {
+		flags |= keyEventKeyUp
+	}
+	if info.extended {
+		flags |= keyEventExtended
+	}
+	var in winInput
+	in.Type = inputKeyboard
+	ki := (*winKeyboardInput)(unsafe.Pointer(&in.Mi))
+	ki.Vk = info.vk
+	ki.Flags = flags
 	r, _, err := procSendInput.Call(
 		1,
 		uintptr(unsafe.Pointer(&in)),

@@ -705,6 +705,9 @@ h1 em {
   right: calc(env(safe-area-inset-right) + 14px);
   bottom: calc(env(safe-area-inset-bottom) + 54px);
   z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   pointer-events: none;
 }
 
@@ -763,6 +766,57 @@ h1 em {
   border-radius: 50%;
   background: currentColor;
   box-shadow: 0 0 8px rgba(216, 255, 92, 0.55);
+}
+
+.keyboard-symbol {
+  font-size: 14px;
+  line-height: 1;
+}
+
+.keyboard-action.is-active {
+  border-color: var(--acid);
+  background: var(--acid);
+  color: #080b06;
+}
+
+.keyboard-action.is-active .keyboard-symbol {
+  color: #080b06;
+}
+
+.keyboard-status {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 54px);
+  left: 50%;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid rgba(216, 255, 92, 0.42);
+  border-radius: 999px;
+  background: rgba(12, 17, 10, 0.82);
+  color: var(--acid);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  transform: translateX(-50%);
+  backdrop-filter: blur(10px);
+}
+
+.keyboard-status[hidden] {
+  display: none;
+}
+
+.key-sink {
+  position: fixed;
+  top: -100px;
+  left: -100px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  outline: none;
 }
 
 .rotate-note {
@@ -827,6 +881,10 @@ h1 em {
 .toast.is-error {
   border-color: rgba(255, 122, 102, 0.4);
   color: #ffb3a7;
+}
+
+body.connected .toast {
+  bottom: calc(env(safe-area-inset-bottom) + 112px);
 }
 
 .noscript {
@@ -996,10 +1054,15 @@ h1 em {
   }
 
   .mouse-action {
-    min-width: 68px;
+    min-width: 64px;
     height: 42px;
-    padding: 0 13px;
+    padding: 0 11px;
     font-size: 10px;
+  }
+
+  .keyboard-status {
+    top: calc(env(safe-area-inset-top) + 48px);
+    font-size: 8px;
   }
 
   .corner {

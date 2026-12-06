@@ -13,6 +13,12 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+type fakeKeyEvent struct {
+	code   string
+	down   bool
+	repeat bool
+}
+
 type fakeMouse struct {
 	mu      sync.Mutex
 	bounds  screenBounds
@@ -20,6 +26,7 @@ type fakeMouse struct {
 	moves   [][2]float64
 	buttons [][2]int
 	wheels  [][2]int
+	keys    []fakeKeyEvent
 }
 
 func newFakeMouse() *fakeMouse {
@@ -68,6 +75,23 @@ func (f *fakeMouse) Wheel(delta int, horizontal bool) bool {
 	f.wheels = append(f.wheels, [2]int{delta, h})
 	f.mu.Unlock()
 	return true
+}
+
+func (f *fakeMouse) Key(code string, down, repeat bool) bool {
+	f.mu.Lock()
+	f.keys = append(f.keys, fakeKeyEvent{code: code, down: down, repeat: repeat})
+	f.mu.Unlock()
+	return true
+}
+
+func (f *fakeMouse) ReleaseKeys() bool {
+	return true
+}
+
+func (f *fakeMouse) snapshotKeys() []fakeKeyEvent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeKeyEvent(nil), f.keys...)
 }
 
 func (f *fakeMouse) snapshot() (moves [][2]float64, buttons [][2]int, wheels [][2]int) {

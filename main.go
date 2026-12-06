@@ -32,7 +32,7 @@ func main() {
 		return
 	}
 	if *probe {
-		mouse, err := newMouseController()
+		mouse, err := newInputController()
 		if err != nil {
 			log.Fatalf("%s: %v", appName, err)
 		}
@@ -58,7 +58,7 @@ func main() {
 }
 
 func runServerOnly(cfg appConfig) {
-	mouse, err := newMouseController()
+	mouse, err := newInputController()
 	if err != nil {
 		log.Fatalf("%s: %v", appName, err)
 	}
@@ -82,4 +82,5 @@ func runServerOnly(cfg appConfig) {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = server.Shutdown(shutdownCtx)
+	mouse.ReleaseKeys()
 }

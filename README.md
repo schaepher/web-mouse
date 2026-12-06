@@ -1,10 +1,11 @@
-# OpenMouth · 手机鼠标桥
+# OpenMouth · 手机鼠标 / 键盘桥
 
 [![tests](https://github.com/schaepher/web-mouse/actions/workflows/tests.yml/badge.svg)](https://github.com/schaepher/web-mouse/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-把一台连着蓝牙鼠标的手机，变成 Windows 的**绝对定位鼠标**。手机浏览器打开网页，
-移动蓝牙鼠标，Windows 光标就会跳到虚拟桌面上的对应位置。
+把一台连着蓝牙鼠标/键盘的手机，变成 Windows 的**绝对定位鼠标和键盘**。手机浏览器
+打开网页后，移动蓝牙鼠标可移动 Windows 光标，开启键盘捕获后实体键盘按键会发送到
+Windows。
 
 服务端使用 Go 编写，托盘由 [MyGo](https://github.com/egoist/mygo) 提供。
 前端资源嵌入单个可执行文件，运行时不需要 Python、Node.js 或浏览器插件。
@@ -14,11 +15,13 @@
 - MyGo 原生设置窗口，可修改监听地址与端口并立即重启服务
 - 配置持久化到当前用户配置目录，下次启动自动使用
 - 开机启动使用当前用户注册表 Run 项，可在菜单中随时开关
-- HTTP 静态页面 + 同端口 WebSocket 实时坐标
+- HTTP 静态页面 + 同端口 WebSocket 实时坐标和键盘事件
 - 手机端全屏绝对坐标映射，带自定义光标
 - 全屏后自动请求锁定横屏；PWA manifest 声明 `orientation: landscape`
 - 左键 / 右键 / 中键、滚轮同步
 - 右下角快捷「右键」按钮，兼容只触发 `contextmenu` 的移动浏览器
+- **实体键盘捕获**：字母、数字、方向键、F1–F12、修饰键和常用快捷键
+- 键盘捕获不弹出软键盘；关闭、失焦或断线时自动释放所有按键
 - 多显示器：映射整个 Windows 虚拟桌面
 - 服务端可执行文件内嵌前端，移动 exe 后仍可运行（开机启动项需要重新设置）
 - 跨站 WebSocket 防护、无遥测
@@ -29,7 +32,7 @@
 
 <p>
   <img src="docs/preview-mobile.png" width="320" alt="手机端连接页">
-  <img src="docs/preview-connected.png" width="320" alt="手机端已连接，移动蓝牙鼠标控制 Windows 光标">
+  <img src="docs/preview-connected.png" width="320" alt="手机端已连接，移动蓝牙鼠标控制 Windows 光标，快捷键键盘捕获">
 </p>
 
 > 预览使用模拟主机数据，不包含真实机器信息。
@@ -117,7 +120,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 3. 手机浏览器访问终端/托盘显示的 `http://<电脑局域网 IP>:8080`。
 4. 点「开始控制」。允许全屏后，页面会建立 WebSocket，并尝试自动锁定横屏。
 5. 移动蓝牙鼠标，电脑光标同步移动；点击/滚轮同步到电脑。
-6. 点页面右上角「断开」结束控制；托盘菜单「退出」则会停止服务。
+6. 手机连接实体键盘后，点右下角「键盘」开启捕获，按键会发送到电脑。
+7. 点页面右上角「断开」结束控制；托盘菜单「退出」则会停止服务。
 
 第一次启动时 Windows 防火墙可能弹窗，请允许**专用网络**。若没有弹窗但手机打不开，
 以管理员身份运行：
@@ -223,12 +227,27 @@ go run . --probe
 | 右下角「右键」按钮 | 在最后光标位置发送一次右键单击，兼容只触发 `contextmenu` 的浏览器 |
 | 中键 | 同步中键 |
 | 滚轮 | 同步垂直滚动；横向滚轮也支持 |
-| HUD「点击同步」 | 临时关闭/开启按键与滚轮同步 |
-| HUD「断开」 | 断开 WebSocket，释放所有按下的按键 |
+| HUD「点击同步」 | 临时关闭/开启鼠标按键与滚轮同步 |
+| 右下角「键盘」按钮 | 开启/关闭实体键盘捕获，不弹出手机软键盘 |
+| HUD「断开」 | 断开 WebSocket，释放所有按下的鼠标键和键盘键 |
 | 托盘「退出」 | 关闭 HTTP/WebSocket 服务并退出程序 |
 
 「点击同步」设置会保存在浏览器本地。建议进入全屏，否则手机地址栏会压缩可用映射区域。
 iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览器视口。
+
+### 键盘说明
+
+- 需要手机已经连接实体蓝牙/USB 键盘；软件无法自动检测键盘是否存在
+- 点右下角「键盘」按钮开启捕获，按钮和顶部状态会显示「键盘捕获中」
+- 捕获期间页面不弹出软键盘，按键直接发送到 Windows
+- 关闭捕获、页面失焦、切后台、退出全屏或 WebSocket 断开时，会发送
+  `key_reset` 并释放所有按键
+- 支持字母、数字、方向键、Home/End、PageUp/PageDown、Insert/Delete、
+  Backspace、Tab、Enter、Esc、F1–F12、修饰键和常用 Ctrl 组合键
+- Win、Alt+Tab、Ctrl+Alt+Del 等组合可能被手机系统或 Windows 安全机制拦截；
+  本项目不承诺这些系统级快捷键
+- 不支持手机软键盘、输入法组合和文本粘贴；中文输入由 Windows 自身输入法处理
+- 字符最终遵循 Windows 的键盘布局；手机与电脑布局不同时，标点/字符可能有差异
 
 ### 横屏说明
 
@@ -248,6 +267,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 页面没有登录/PIN。需要更强隔离时，使用防火墙限制来源 IP，或改成只监听
   `127.0.0.1` 后通过 SSH 端口转发访问。
 - 服务以当前用户权限运行；它不会也不能绕过 Windows 的 UAC/安全桌面。
+- 键盘捕获必须由页面上手动开启；关闭/失焦/断线会释放按键，不记录输入内容。
 - 开机启动项写入当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，
   仅影响当前用户，不请求管理员权限。
 - 安全报告方式见 [SECURITY.md](SECURITY.md)。
@@ -255,7 +275,8 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 ## 隐私说明
 
 - 本项目没有遥测、广告、统计脚本或外部 CDN，页面资源全部编译进 exe。
-- 运行日志只输出到启动它的终端；项目不会上传日志、设备信息或鼠标数据。
+- 运行日志只输出到启动它的终端；项目不会上传日志、设备信息、鼠标或键盘数据。
+- 键盘按键不会写入日志；WebSocket 断线时服务端只做按键释放。
 - 开机启动设置只在本机注册表保存一个 Run 项，可在托盘中关闭。
 - 监听配置文件只包含地址和端口，保存在当前用户的 `%APPDATA%\OpenMouth\config.json`。
 - 提交 Issue、截图或日志前，请删除真实局域网 IP、主机名、用户名、文件路径
@@ -276,22 +297,27 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 {"type":"button","x":0.42,"y":0.71,"button":0,"action":"down"}
 {"type":"button","x":0.42,"y":0.71,"button":0,"action":"up"}
 {"type":"wheel","x":0.42,"y":0.71,"delta":-120,"horizontal":false}
+{"type":"key","action":"down","code":"KeyA","repeat":false}
+{"type":"key","action":"up","code":"KeyA"}
+{"type":"key_reset"}
 {"type":"ping","t":1730000000000}
 ```
 
 - `x`, `y` 为 0..1 的归一化坐标；服务端会 clamp。
 - `button`：`0` 左键、`1` 中键、`2` 右键。
 - `delta`：Windows 滚轮增量，常规一格为 `±120`。
+- `key.code` 使用浏览器的 `KeyboardEvent.code`，由服务端映射为 Windows VK；
+  未知 code 会被拒绝。`key_reset` 释放该连接所有键盘按键。
 - 客户端定时发送 `ping`，服务端返回同 `t` 的 `pong`。
 - 服务端欢迎消息：
 
 ```json
-{"type":"welcome","name":"OpenMouth","version":"0.3.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
+{"type":"welcome","name":"OpenMouth","version":"0.4.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
 ```
 
-- `input.available` 表示服务端当前会话是否允许注入鼠标；如果启动会话不对，
+- `input.available` 表示服务端当前会话是否允许注入输入；如果启动会话不对，
   手机端会显示「无鼠标权限」提示。
-- 连接断开时，服务端会自动释放该连接仍按下的鼠标键，避免“卡住左键”。
+- 连接断开时，服务端会自动释放该连接仍按下的鼠标键和键盘键，避免卡键。
 
 ---
 
@@ -315,9 +341,10 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 ├─ config.go                 # 监听配置读写
 ├─ server.go                 # HTTP + WebSocket 服务
 ├─ mouse.go / mouse_windows.go / mouse_other.go
-│                            # 坐标映射与 Win32 鼠标控制
+│                            # 坐标映射、Win32 鼠标与键盘注入
+├─ keymap.go                 # KeyboardEvent.code → Windows VK
 ├─ assets.go / version.go    # 内嵌前端与版本
-├─ server_test.go / mouse_test.go / config_test.go
+├─ server_test.go / mouse_test.go / keyboard_test.go / config_test.go
 ├─ static/
 │  ├─ index.html
 │  ├─ style.css
@@ -345,8 +372,8 @@ go test ./...
 go vet ./...
 ```
 
-测试使用假的鼠标控制器，不会移动真实光标；覆盖归一化映射、静态资源/信息接口、
-WebSocket 握手与 Origin 校验、移动/按键/滚轮消息、断开时按键释放，以及监听配置
+测试使用假的输入控制器，不会移动真实光标；覆盖归一化映射、静态资源/信息接口、
+WebSocket 握手与 Origin 校验、鼠标/按键/滚轮消息、键盘映射与按键释放、监听配置
 的读写和校验。
 
 开发约定、手工测试清单和提交注意事项见 [CONTRIBUTING.md](CONTRIBUTING.md)。
@@ -354,6 +381,9 @@ WebSocket 握手与 Origin 校验、移动/按键/滚轮消息、断开时按键
 ## 已知限制
 
 - 仅支持 Windows（使用 Win32 `SetCursorPos` / `SendInput`）。
+- 键盘捕获只支持手机已连接的实体键盘，不弹出软键盘；手机输入法组合不在支持范围内。
+- Win、Alt+Tab、Ctrl+Alt+Del 等系统级快捷键可能无法捕获或注入；字符遵循 Windows
+  键盘布局。
 - 构建依赖 MyGo 当前要求的 Go 1.27.3+；运行时不需要 Go。
 - 自动横屏依赖 Screen Orientation API：必须已进入全屏，且部分浏览器/系统不支持；
   不支持时请手动旋转手机。

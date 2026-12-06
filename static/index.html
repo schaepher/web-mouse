@@ -104,16 +104,26 @@
       </button>
       <button class="hud-btn danger" id="disconnectBtn" type="button">断开</button>
       <div class="hud-guide" id="hudGuide">
-        移动鼠标控制光标 <span>·</span> 左/右键直接使用 <span>·</span> 右下角可快捷右键
+        移动鼠标控制光标 <span>·</span> 左/右键直接使用 <span>·</span> 键盘按钮捕获实体按键
       </div>
     </div>
 
     <div class="mouse-actions" id="mouseActions" hidden>
+      <button class="mouse-action keyboard-action" id="keyboardBtn" type="button" aria-pressed="false" aria-label="捕获实体键盘">
+        <span class="keyboard-symbol" aria-hidden="true">⌨</span>
+        <span>键盘</span>
+      </button>
       <button class="mouse-action" id="rightClickBtn" type="button" aria-label="在当前位置单击右键">
         <span class="mouse-action-dot" aria-hidden="true"></span>
         <span>右键</span>
       </button>
     </div>
+
+    <div class="keyboard-status" id="keyboardStatus" hidden>
+      <span aria-hidden="true">⌨</span> 键盘捕获中
+    </div>
+
+    <div class="key-sink" id="keySink" tabindex="0" role="application" aria-label="实体键盘捕获区"></div>
 
     <div class="rotate-note" aria-hidden="true"><span>↻</span> 建议横屏</div>
 

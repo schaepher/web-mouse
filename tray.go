@@ -20,7 +20,7 @@ type trayApp struct {
 	mu     sync.Mutex
 	host   string
 	port   int
-	mouse  mouseController
+	mouse  inputController
 	server *bridgeServer
 	tray   *mygo.Tray
 
@@ -58,7 +58,7 @@ func runTray(cfg appConfig, openOnStart, openSettings bool) {
 			}
 		})
 
-		mouse, err := newMouseController()
+		mouse, err := newInputController()
 		if err != nil {
 			showError(appName, "鼠标控制初始化失败：\n"+err.Error())
 			mygo.App.Quit()
@@ -317,6 +317,7 @@ func stopBridgeServer(server *bridgeServer) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	_ = server.Shutdown(ctx)
 	cancel()
+	server.releaseInput()
 }
 
 func (a *trayApp) refreshTray() {

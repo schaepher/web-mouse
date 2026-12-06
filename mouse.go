@@ -26,13 +26,15 @@ type hostInfo struct {
 	Input  inputStatus    `json:"input"`
 }
 
-// mouseController is the input backend used by the bridge server.
-type mouseController interface {
+// inputController is the mouse and keyboard backend used by the bridge server.
+type inputController interface {
 	Info() hostInfo
 	Bounds() screenBounds
 	MoveNormalized(nx, ny float64) (int, int)
 	Button(button int, down bool) bool
 	Wheel(delta int, horizontal bool) bool
+	Key(code string, down, repeat bool) bool
+	ReleaseKeys() bool
 }
 
 // mapNormalized maps a normalized page position onto the virtual desktop.

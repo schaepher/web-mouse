@@ -9,7 +9,7 @@ import (
 
 var errWindowsOnly = errors.New("OpenMouth mouse control requires Windows")
 
-func newMouseController() (mouseController, error) {
+func newInputController() (inputController, error) {
 	return nil, errWindowsOnly
 }
 

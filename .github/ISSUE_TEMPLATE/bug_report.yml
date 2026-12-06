@@ -25,8 +25,8 @@ body:
   - type: input
     id: phone
     attributes:
-      label: Phone / browser / mouse
-      placeholder: "手机型号、浏览器版本、蓝牙鼠标型号"
+      label: Phone / browser / mouse / keyboard
+      placeholder: "手机型号、浏览器版本、蓝牙鼠标/键盘型号"
     validations:
       required: true
   - type: textarea

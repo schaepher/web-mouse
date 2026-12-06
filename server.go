@@ -24,7 +24,7 @@ const (
 )
 
 type bridgeServer struct {
-	mouse      mouseController
+	mouse      inputController
 	httpServer *http.Server
 	static     http.Handler
 	upgrader   websocket.Upgrader
@@ -33,7 +33,7 @@ type bridgeServer struct {
 	clients   map[*websocket.Conn]struct{}
 }
 
-func newBridgeServer(m mouseController) (*bridgeServer, error) {
+func newBridgeServer(m inputController) (*bridgeServer, error) {
 	sub, err := fs.Sub(embeddedStatic, "static")
 	if err != nil {
 		return nil, err
@@ -130,6 +130,8 @@ type clientMessage struct {
 	Y                *float64        `json:"y"`
 	Button           *int            `json:"button"`
 	Action           string          `json:"action"`
+	Code             string          `json:"code"`
+	Repeat           bool            `json:"repeat"`
 	Delta            int             `json:"delta"`
 	Horizontal       bool            `json:"horizontal"`
 	T                json.RawMessage `json:"t"`
@@ -148,7 +150,11 @@ func (s *bridgeServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	s.addClient(conn)
 	pressed := make(map[int]bool)
+	pressedKeys := make(map[string]bool)
 	defer func() {
+		for code := range pressedKeys {
+			_ = s.mouse.Key(code, false, false)
+		}
 		for button := range pressed {
 			_ = s.mouse.Button(button, false)
 		}
@@ -182,7 +188,7 @@ func (s *bridgeServer) handleWS(w http.ResponseWriter, r *http.Request) {
 			_ = s.writeJSON(conn, map[string]any{"type": "error", "message": "invalid JSON"})
 			continue
 		}
-		if err := s.handleClientMessage(conn, &msg, pressed); err != nil {
+		if err := s.handleClientMessage(conn, &msg, pressed, pressedKeys); err != nil {
 			_ = conn.WriteControl(
 				websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.CloseUnsupportedData, err.Error()),
@@ -193,7 +199,7 @@ func (s *bridgeServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMessage, pressed map[int]bool) error {
+func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMessage, pressed map[int]bool, pressedKeys map[string]bool) error {
 	switch msg.Type {
 	case "ping":
 		return s.writeJSON(conn, map[string]any{"type": "pong", "t": msg.T})
@@ -205,6 +211,29 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 			"input":   info.Input,
 			"clients": s.clientCount(),
 		})
+	case "key":
+		if msg.Action != "down" && msg.Action != "up" {
+			return s.sendError(conn, "invalid key action")
+		}
+		code := strings.TrimSpace(msg.Code)
+		if _, ok := keyInfoFor(code); !ok {
+			return s.sendError(conn, "unsupported key code")
+		}
+		down := msg.Action == "down"
+		if s.mouse.Key(code, down, msg.Repeat) {
+			if down {
+				pressedKeys[code] = true
+			} else {
+				delete(pressedKeys, code)
+			}
+		}
+		return nil
+	case "key_reset":
+		for code := range pressedKeys {
+			_ = s.mouse.Key(code, false, false)
+			delete(pressedKeys, code)
+		}
+		return nil
 	case "move":
 		x, y, ok := coordinates(msg)
 		if !ok {
@@ -319,6 +348,10 @@ func (s *bridgeServer) Shutdown(ctx context.Context) error {
 		return nil
 	}
 	return s.httpServer.Shutdown(ctx)
+}
+
+func (s *bridgeServer) releaseInput() {
+	s.mouse.ReleaseKeys()
 }
 
 func (s *bridgeServer) CloseClients() {

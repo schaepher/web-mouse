@@ -21,6 +21,9 @@
   const mouseActions = $("mouseActions");
   const rightClickBtn = $("rightClickBtn");
   const rightClickLabel = rightClickBtn.querySelector("span:last-child");
+  const keyboardBtn = $("keyboardBtn");
+  const keyboardStatus = $("keyboardStatus");
+  const keySink = $("keySink");
 
   const storageKey = "openmouth.clickSync";
 
@@ -49,6 +52,7 @@
     inputAvailable: true,
     inputReason: "",
     inputWarned: false,
+    keyboardActive: false,
   };
 
   function readBool(key, fallback) {
@@ -336,6 +340,7 @@
     connectLayer.classList.remove("is-hidden");
     hud.hidden = true;
     mouseActions.hidden = true;
+    keyboardStatus.hidden = true;
     document.body.classList.remove("connected");
     hideDot();
     refreshRect();
@@ -371,11 +376,16 @@
     } else if (message.type === "pong") {
       state.lastPong = Date.now();
     } else if (message.type === "error") {
-      showToast(message.message || "服务器拒绝了请求", "error");
+      // Keys missing from the server-side allowlist are expected for
+      // media/launcher keys; don't spam a toast for every one.
+      if (!String(message.message || "").includes("unsupported key code")) {
+        showToast(message.message || "服务器拒绝了请求", "error");
+      }
     }
   }
 
   function finalizeDisconnect() {
+    setKeyboardActive(false, true);
     stopHeartbeat();
     window.clearTimeout(state.helloTimer);
     window.clearTimeout(state.guideTimer);
@@ -454,6 +464,10 @@
       state.pending = null;
       state.lastPong = Date.now();
       state.inputWarned = false;
+      state.keyboardActive = false;
+      keyboardStatus.hidden = true;
+      keyboardBtn.classList.remove("is-active");
+      keyboardBtn.setAttribute("aria-pressed", "false");
       document.body.classList.add("connected");
       connectLayer.classList.add("is-hidden");
       hud.hidden = false;
@@ -493,6 +507,7 @@
   }
 
   function disconnect() {
+    if (state.keyboardActive) setKeyboardActive(false);
     if (!state.ws) {
       finalizeDisconnect();
       exitFullscreen();
@@ -518,6 +533,80 @@
     writeBool(storageKey, state.clickSync);
     updateClickToggle();
     showToast(state.clickSync ? "点击同步已开启" : "点击同步已关闭");
+  }
+
+  function focusKeyboardSink() {
+    if (!state.keyboardActive) return;
+    try {
+      keySink.focus({ preventScroll: true });
+    } catch (_) {
+      keySink.focus();
+    }
+  }
+
+  function setKeyboardActive(active, quiet = false) {
+    if (active && !state.connected) return;
+    if (active === state.keyboardActive) {
+      if (active) focusKeyboardSink();
+      return;
+    }
+
+    state.keyboardActive = active;
+    keyboardBtn.classList.toggle("is-active", active);
+    keyboardBtn.setAttribute("aria-pressed", active ? "true" : "false");
+    keyboardStatus.hidden = !active;
+
+    if (active) {
+      focusKeyboardSink();
+      if (!quiet) {
+        showToast("键盘捕获已开启，实体键盘按键将发送到电脑");
+      }
+      return;
+    }
+
+    if (state.connected) {
+      send({ type: "key_reset" }, true);
+    }
+    keySink.blur();
+    if (!quiet) {
+      showToast("键盘捕获已关闭，按键已释放");
+    }
+  }
+
+  function toggleKeyboard() {
+    if (!state.connected) return;
+    setKeyboardActive(!state.keyboardActive);
+  }
+
+  function onKeyboardDown(event) {
+    if (!state.connected || !state.keyboardActive) return;
+    if (!event.code || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    send(
+      {
+        type: "key",
+        action: "down",
+        code: event.code,
+        repeat: Boolean(event.repeat),
+      },
+      true
+    );
+  }
+
+  function onKeyboardUp(event) {
+    if (!state.connected || !state.keyboardActive) return;
+    if (!event.code || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    send(
+      {
+        type: "key",
+        action: "up",
+        code: event.code,
+      },
+      true
+    );
   }
 
   function onPointerMove(event) {
@@ -688,11 +777,25 @@
   disconnectBtn.addEventListener("click", disconnect);
   clickToggle.addEventListener("click", toggleClickSync);
   fsBtn.addEventListener("click", toggleFullscreen);
+  keyboardBtn.addEventListener("click", (event) => {
+    event.preventDefault();
+    toggleKeyboard();
+  });
   rightClickBtn.addEventListener("click", (event) => {
     event.preventDefault();
     fireRightClick();
   });
   rightClickBtn.addEventListener("contextmenu", (event) => event.preventDefault());
+
+  window.addEventListener("keydown", onKeyboardDown, true);
+  window.addEventListener("keyup", onKeyboardUp, true);
+  window.addEventListener("blur", () => {
+    if (state.keyboardActive) setKeyboardActive(false);
+  });
+  document.addEventListener("pointerdown", () => {
+    if (!state.keyboardActive) return;
+    window.setTimeout(focusKeyboardSink, 0);
+  }, true);
 
   pad.addEventListener("pointermove", onPointerMove);
   pad.addEventListener("pointerdown", onPointerDown);
@@ -721,15 +824,23 @@
       lockLandscape();
     } else {
       unlockOrientation();
+      setKeyboardActive(false, true);
     }
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && state.connected) {
+    if (document.visibilityState === "hidden") {
+      setKeyboardActive(false, true);
+      return;
+    }
+    if (state.connected) {
       requestWakeLock();
       sendHello();
     }
   });
   window.addEventListener("beforeunload", () => {
+    if (state.keyboardActive) {
+      send({ type: "key_reset" }, true);
+    }
     state.ws?.close();
   });
 
