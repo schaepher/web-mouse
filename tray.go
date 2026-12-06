@@ -301,6 +301,7 @@ func (a *trayApp) startServer(host string, port int) (*bridgeServer, error) {
 		if err := server.Start(host, port); err == nil {
 			return server, nil
 		} else {
+			server.releaseInput()
 			lastErr = err
 		}
 		// A just-closed listener may need a moment on Windows.

@@ -56,7 +56,10 @@ button {
 
 #pad {
   position: fixed;
-  inset: 0;
+  top: var(--console-top, 0px);
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 0;
   touch-action: none;
   user-select: none;
@@ -121,14 +124,14 @@ body.connected .corner {
 }
 
 .corner-tl {
-  top: calc(env(safe-area-inset-top) + 16px);
+  top: 16px;
   left: calc(env(safe-area-inset-left) + 16px);
   border-top-width: 1px;
   border-left-width: 1px;
 }
 
 .corner-tr {
-  top: calc(env(safe-area-inset-top) + 16px);
+  top: 16px;
   right: calc(env(safe-area-inset-right) + 16px);
   border-top-width: 1px;
   border-right-width: 1px;
@@ -563,19 +566,43 @@ h1 em {
 /* ----------------------------------------------------------------- hud */
 
 .hud {
-  position: absolute;
+  position: fixed;
   z-index: 3;
-  top: calc(env(safe-area-inset-top) + 14px);
-  left: calc(env(safe-area-inset-left) + 14px);
-  right: calc(env(safe-area-inset-right) + 14px);
+  top: 0;
+  left: 0;
+  right: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  pointer-events: none;
+  padding:
+    calc(env(safe-area-inset-top) + 10px)
+    calc(env(safe-area-inset-right) + 14px)
+    10px
+    calc(env(safe-area-inset-left) + 14px);
+  border-bottom: 1px solid var(--line-soft);
+  background: linear-gradient(180deg, rgba(6, 8, 11, 0.99), rgba(6, 8, 11, 0.93));
+  pointer-events: auto;
 }
 
 .hud[hidden] {
   display: none;
+}
+
+.hud-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hud-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 
 .hud-pill,
@@ -596,12 +623,19 @@ h1 em {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-right: auto;
+  min-width: 0;
   padding: 0 14px;
   color: var(--acid);
 }
 
+#hudText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .live-dot {
+  flex: 0 0 auto;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -633,16 +667,31 @@ h1 em {
 }
 
 .hud-btn {
-  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   padding: 0 13px;
   cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.12s ease;
 }
 
 .hud-btn:hover {
   background: rgba(22, 29, 20, 0.92);
   border-color: rgba(216, 255, 92, 0.28);
   color: var(--ink);
+}
+
+.hud-btn:active,
+.hud-btn.is-fired {
+  background: var(--acid);
+  border-color: var(--acid);
+  color: #080b06;
+  transform: scale(0.97);
 }
 
 .hud-btn:focus-visible {
@@ -672,93 +721,6 @@ h1 em {
   color: var(--faint);
 }
 
-.hud-guide {
-  position: fixed;
-  left: 50%;
-  bottom: calc(env(safe-area-inset-bottom) + 17px);
-  transform: translateX(-50%);
-  padding: 7px 13px;
-  border-radius: 999px;
-  background: rgba(6, 8, 11, 0.55);
-  color: #6f796f;
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.035em;
-  white-space: nowrap;
-  backdrop-filter: blur(10px);
-  transition: opacity 0.8s ease;
-}
-
-.hud-guide span {
-  color: #414a42;
-  padding: 0 2px;
-}
-
-.hud-guide.is-faded {
-  opacity: 0;
-}
-
-/* -------------------------------------------------------- quick actions */
-
-.mouse-actions {
-  position: fixed;
-  right: calc(env(safe-area-inset-right) + 14px);
-  bottom: calc(env(safe-area-inset-bottom) + 54px);
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-}
-
-.mouse-actions[hidden] {
-  display: none;
-}
-
-.mouse-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 72px;
-  height: 44px;
-  padding: 0 15px;
-  border: 1px solid rgba(216, 255, 92, 0.3);
-  border-radius: 999px;
-  background: rgba(8, 11, 13, 0.8);
-  color: var(--acid);
-  cursor: pointer;
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.05em;
-  pointer-events: auto;
-  touch-action: manipulation;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  transition:
-    background 0.16s ease,
-    color 0.16s ease,
-    border-color 0.16s ease,
-    transform 0.12s ease;
-}
-
-.mouse-action:hover {
-  background: rgba(216, 255, 92, 0.14);
-  border-color: rgba(216, 255, 92, 0.55);
-}
-
-.mouse-action:active,
-.mouse-action.is-fired {
-  color: #080b06;
-  background: var(--acid);
-  border-color: var(--acid);
-  transform: scale(0.96);
-}
-
-.mouse-action:focus-visible {
-  outline: 2px solid var(--acid);
-  outline-offset: 2px;
-}
-
 .mouse-action-dot {
   width: 7px;
   height: 7px;
@@ -784,14 +746,10 @@ h1 em {
 }
 
 .keyboard-status {
-  position: fixed;
-  top: calc(env(safe-area-inset-top) + 54px);
-  left: 50%;
-  z-index: 4;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 11px;
+  padding: 6px 10px;
   border: 1px solid rgba(216, 255, 92, 0.42);
   border-radius: 999px;
   background: rgba(12, 17, 10, 0.82);
@@ -800,8 +758,6 @@ h1 em {
   font-size: 9px;
   letter-spacing: 0.04em;
   pointer-events: none;
-  transform: translateX(-50%);
-  backdrop-filter: blur(10px);
 }
 
 .keyboard-status[hidden] {
@@ -821,22 +777,16 @@ h1 em {
 
 .rotate-note {
   display: none;
-  position: fixed;
-  left: calc(env(safe-area-inset-left) + 14px);
-  bottom: calc(env(safe-area-inset-bottom) + 54px);
-  z-index: 4;
   align-items: center;
   gap: 6px;
-  padding: 7px 11px;
+  padding: 6px 10px;
   border: 1px solid var(--line-soft);
   border-radius: 999px;
-  background: rgba(8, 11, 13, 0.66);
   color: #798277;
   font-family: var(--mono);
   font-size: 9px;
   letter-spacing: 0.04em;
   pointer-events: none;
-  backdrop-filter: blur(10px);
 }
 
 .rotate-note span {
@@ -1008,14 +958,24 @@ body.connected .toast {
 
   .hud {
     gap: 6px;
-    top: calc(env(safe-area-inset-top) + 10px);
-    left: calc(env(safe-area-inset-left) + 10px);
-    right: calc(env(safe-area-inset-right) + 10px);
+    padding:
+      calc(env(safe-area-inset-top) + 8px)
+      calc(env(safe-area-inset-right) + 10px)
+      8px
+      calc(env(safe-area-inset-left) + 10px);
+  }
+
+  .hud-info {
+    gap: 6px;
+  }
+
+  .hud-actions {
+    gap: 6px;
   }
 
   .hud-pill {
     height: 32px;
-    max-width: 32vw;
+    max-width: 36vw;
     padding: 0 10px;
     overflow: hidden;
     font-size: 9px;
@@ -1033,35 +993,13 @@ body.connected .toast {
     width: 32px;
   }
 
-  .hud-guide {
-    bottom: calc(env(safe-area-inset-bottom) + 12px);
-    max-width: calc(100vw - 28px);
-    overflow: hidden;
-    font-size: 8px;
-    text-overflow: ellipsis;
-  }
-
-  .mouse-actions {
-    right: calc(env(safe-area-inset-right) + 10px);
-    bottom: calc(env(safe-area-inset-bottom) + 48px);
-  }
-
   .rotate-note {
-    left: calc(env(safe-area-inset-left) + 10px);
-    bottom: calc(env(safe-area-inset-bottom) + 48px);
-    padding: 6px 9px;
+    padding: 5px 8px;
     font-size: 8px;
-  }
-
-  .mouse-action {
-    min-width: 64px;
-    height: 42px;
-    padding: 0 11px;
-    font-size: 10px;
   }
 
   .keyboard-status {
-    top: calc(env(safe-area-inset-top) + 48px);
+    padding: 5px 8px;
     font-size: 8px;
   }
 
@@ -1072,7 +1010,7 @@ body.connected .toast {
 
   .corner-tl,
   .corner-tr {
-    top: calc(env(safe-area-inset-top) + 50px);
+    top: 14px;
   }
 }
 

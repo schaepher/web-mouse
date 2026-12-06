@@ -110,7 +110,10 @@ func newTestServer(t *testing.T) (*fakeMouse, *bridgeServer, *httptest.Server) {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(srv.handler())
-	t.Cleanup(ts.Close)
+	t.Cleanup(func() {
+		ts.Close()
+		srv.releaseInput()
+	})
 	return mouse, srv, ts
 }
 

@@ -17,8 +17,6 @@
   const specScreen = $("specScreen");
   const specTransport = $("specTransport");
   const toast = $("toast");
-  const hudGuide = $("hudGuide");
-  const mouseActions = $("mouseActions");
   const rightClickBtn = $("rightClickBtn");
   const rightClickLabel = rightClickBtn.querySelector("span:last-child");
   const keyboardBtn = $("keyboardBtn");
@@ -33,6 +31,7 @@
     connecting: false,
     intentionalClose: false,
     hadConnected: false,
+    connectError: "",
     pending: null,
     raf: 0,
     rect: pad.getBoundingClientRect(),
@@ -46,7 +45,6 @@
     lastPong: 0,
     wakeLock: null,
     toastTimer: 0,
-    guideTimer: 0,
     helloTimer: 0,
     hostScreen: null,
     inputAvailable: true,
@@ -155,6 +153,12 @@
 
   function refreshRect() {
     state.rect = pad.getBoundingClientRect();
+  }
+
+  function syncConsoleLayout() {
+    const height = hud.hidden ? 0 : Math.ceil(hud.getBoundingClientRect().height);
+    document.documentElement.style.setProperty("--console-top", `${height}px`);
+    refreshRect();
   }
 
   function pointFromEvent(event) {
@@ -339,11 +343,10 @@
   function showConnectLayer() {
     connectLayer.classList.remove("is-hidden");
     hud.hidden = true;
-    mouseActions.hidden = true;
     keyboardStatus.hidden = true;
     document.body.classList.remove("connected");
     hideDot();
-    refreshRect();
+    syncConsoleLayout();
   }
 
   function handleWelcome(message) {
@@ -373,6 +376,8 @@
 
     if (message.type === "welcome" || message.type === "hello") {
       handleWelcome(message);
+    } else if (message.type === "busy") {
+      state.connectError = message.message || "另一台设备正在控制。";
     } else if (message.type === "pong") {
       state.lastPong = Date.now();
     } else if (message.type === "error") {
@@ -388,7 +393,6 @@
     setKeyboardActive(false, true);
     stopHeartbeat();
     window.clearTimeout(state.helloTimer);
-    window.clearTimeout(state.guideTimer);
     state.connected = false;
     state.connecting = false;
     state.pending = null;
@@ -408,6 +412,7 @@
   function handleClose(event) {
     const wasIntentional = state.intentionalClose;
     const hadConnected = state.hadConnected;
+    const refused = Boolean(state.connectError);
     state.ws = null;
     state.intentionalClose = false;
     state.hadConnected = false;
@@ -420,12 +425,15 @@
       return;
     }
 
-    if (!hadConnected && event.code === 1006) {
+    if (state.connectError) {
+      setStatus(state.connectError, "error");
+      state.connectError = "";
+    } else if (!hadConnected && event.code === 1006) {
       setStatus("无法连接服务器。请确认手机与电脑在同一 Wi-Fi，且服务器仍在运行。", "error");
     } else {
       setStatus("连接已断开。点击上方按钮重新连接。", "error");
     }
-    showToast("连接已断开", "error", 3000);
+    showToast(refused ? "连接被拒绝" : "连接已断开", "error", 3000);
   }
 
   function connect() {
@@ -433,6 +441,7 @@
     state.connecting = true;
     state.intentionalClose = false;
     state.hadConnected = false;
+    state.connectError = "";
     setButtonBusy(true, "连接中…");
     setStatus("正在建立 WebSocket 连接…");
 
@@ -461,6 +470,7 @@
       state.connected = true;
       state.connecting = false;
       state.hadConnected = true;
+      state.connectError = "";
       state.pending = null;
       state.lastPong = Date.now();
       state.inputWarned = false;
@@ -471,9 +481,9 @@
       document.body.classList.add("connected");
       connectLayer.classList.add("is-hidden");
       hud.hidden = false;
-      mouseActions.hidden = false;
       hideDot();
-      refreshRect();
+      syncConsoleLayout();
+      requestAnimationFrame(syncConsoleLayout);
       setButtonBusy(false, "重新连接");
       setStatus("");
       sendHello();
@@ -485,11 +495,6 @@
           showToast("建议横屏使用；如果未自动旋转，请手动旋转手机", "", 4200);
         }
       }, 900);
-      window.clearTimeout(state.guideTimer);
-      hudGuide.classList.remove("is-faded");
-      state.guideTimer = window.setTimeout(() => {
-        hudGuide.classList.add("is-faded");
-      }, 7000);
     });
 
     ws.addEventListener("message", handleMessage);
@@ -555,6 +560,7 @@
     keyboardBtn.classList.toggle("is-active", active);
     keyboardBtn.setAttribute("aria-pressed", active ? "true" : "false");
     keyboardStatus.hidden = !active;
+    syncConsoleLayout();
 
     if (active) {
       focusKeyboardSink();
@@ -767,7 +773,7 @@
   }
 
   function onViewportChange() {
-    refreshRect();
+    syncConsoleLayout();
     if (state.connected) scheduleHello();
   }
 
@@ -814,12 +820,16 @@
   pad.addEventListener("wheel", onWheel, { passive: false });
 
   window.addEventListener("resize", onViewportChange);
+  if (window.ResizeObserver) {
+    new ResizeObserver(syncConsoleLayout).observe(hud);
+  }
   window.addEventListener("orientationchange", () => {
     window.setTimeout(onViewportChange, 250);
   });
   window.visualViewport?.addEventListener("resize", onViewportChange);
   document.addEventListener("fullscreenchange", () => {
     updateFullscreenButton();
+    syncConsoleLayout();
     if (document.fullscreenElement) {
       lockLandscape();
     } else {
@@ -846,6 +856,7 @@
 
   updateClickToggle();
   updateFullscreenButton();
+  syncConsoleLayout();
   loadInfo();
 
   if (!window.isSecureContext) {

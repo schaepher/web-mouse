@@ -25,9 +25,12 @@ const (
 
 type bridgeServer struct {
 	mouse      inputController
+	input      *inputDispatcher
 	httpServer *http.Server
 	static     http.Handler
 	upgrader   websocket.Upgrader
+
+	controllerSlot chan struct{}
 
 	clientsMu sync.Mutex
 	clients   map[*websocket.Conn]struct{}
@@ -39,9 +42,11 @@ func newBridgeServer(m inputController) (*bridgeServer, error) {
 		return nil, err
 	}
 	s := &bridgeServer{
-		mouse:   m,
-		static:  http.FileServer(http.FS(sub)),
-		clients: make(map[*websocket.Conn]struct{}),
+		mouse:          m,
+		input:          newInputDispatcher(m),
+		static:         newStaticServer(sub),
+		clients:        make(map[*websocket.Conn]struct{}),
+		controllerSlot: make(chan struct{}, 1),
 	}
 	s.upgrader = websocket.Upgrader{
 		ReadBufferSize:  1024,
@@ -65,7 +70,6 @@ func securityHeaders(next http.Handler) http.Handler {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Cache-Control", "no-store")
 		h.Set("Permissions-Policy", "fullscreen=(self), wake-lock=(self)")
 		h.Set("Content-Security-Policy",
 			"default-src 'self'; connect-src 'self' ws: wss:; "+
@@ -94,6 +98,7 @@ func (s *bridgeServer) handleHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write([]byte("ok\n"))
 }
 
@@ -120,6 +125,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_, _ = w.Write(data)
 }
@@ -144,6 +150,12 @@ func (s *bridgeServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if !s.claimController() {
+		s.rejectBusy(w, r)
+		return
+	}
+	defer s.releaseController()
+
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -151,12 +163,13 @@ func (s *bridgeServer) handleWS(w http.ResponseWriter, r *http.Request) {
 	s.addClient(conn)
 	pressed := make(map[int]bool)
 	pressedKeys := make(map[string]bool)
+	limiter := newInputRateLimiter()
 	defer func() {
 		for code := range pressedKeys {
-			_ = s.mouse.Key(code, false, false)
+			s.input.Send(inputEvent{kind: inputKey, code: code})
 		}
 		for button := range pressed {
-			_ = s.mouse.Button(button, false)
+			s.input.Send(inputEvent{kind: inputButton, button: button})
 		}
 		s.removeClient(conn)
 		_ = conn.Close()
@@ -186,6 +199,9 @@ func (s *bridgeServer) handleWS(w http.ResponseWriter, r *http.Request) {
 		var msg clientMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
 			_ = s.writeJSON(conn, map[string]any{"type": "error", "message": "invalid JSON"})
+			continue
+		}
+		if isInputMessage(msg.Type) && !limiter.allow() {
 			continue
 		}
 		if err := s.handleClientMessage(conn, &msg, pressed, pressedKeys); err != nil {
@@ -220,7 +236,7 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 			return s.sendError(conn, "unsupported key code")
 		}
 		down := msg.Action == "down"
-		if s.mouse.Key(code, down, msg.Repeat) {
+		if s.input.Send(inputEvent{kind: inputKey, code: code, down: down, repeat: msg.Repeat}) {
 			if down {
 				pressedKeys[code] = true
 			} else {
@@ -230,7 +246,7 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 		return nil
 	case "key_reset":
 		for code := range pressedKeys {
-			_ = s.mouse.Key(code, false, false)
+			s.input.Send(inputEvent{kind: inputKey, code: code})
 			delete(pressedKeys, code)
 		}
 		return nil
@@ -239,7 +255,7 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 		if !ok {
 			return s.sendError(conn, "invalid coordinates")
 		}
-		s.mouse.MoveNormalized(x, y)
+		s.input.Send(inputEvent{kind: inputMove, x: x, y: y})
 		return nil
 	case "button":
 		if msg.Button == nil || *msg.Button < 0 || *msg.Button > 2 {
@@ -251,17 +267,11 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 		button := *msg.Button
 		down := msg.Action == "down"
 		x, y, hasPoint := coordinates(msg)
-		if !hasPoint {
-			if down {
-				return s.sendError(conn, "invalid coordinates")
-			}
-			if s.mouse.Button(button, false) {
-				delete(pressed, button)
-			}
-			return nil
+		if !hasPoint && down {
+			return s.sendError(conn, "invalid coordinates")
 		}
-		s.mouse.MoveNormalized(x, y)
-		if s.mouse.Button(button, down) {
+		ev := inputEvent{kind: inputButton, button: button, down: down, x: x, y: y, hasPoint: hasPoint}
+		if s.input.Send(ev) {
 			if down {
 				pressed[button] = true
 			} else {
@@ -276,8 +286,14 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 		}
 		delta := max(-1200, min(1200, msg.Delta))
 		if delta != 0 {
-			s.mouse.MoveNormalized(x, y)
-			s.mouse.Wheel(delta, msg.Horizontal)
+			s.input.Send(inputEvent{
+				kind:       inputWheel,
+				x:          x,
+				y:          y,
+				hasPoint:   true,
+				delta:      delta,
+				horizontal: msg.Horizontal,
+			})
 		}
 		return nil
 	default:
@@ -351,7 +367,53 @@ func (s *bridgeServer) Shutdown(ctx context.Context) error {
 }
 
 func (s *bridgeServer) releaseInput() {
+	s.input.Close()
 	s.mouse.ReleaseKeys()
+	for button := 0; button < 3; button++ {
+		_ = s.mouse.Button(button, false)
+	}
+}
+
+func (s *bridgeServer) claimController() bool {
+	select {
+	case s.controllerSlot <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *bridgeServer) releaseController() {
+	select {
+	case <-s.controllerSlot:
+	default:
+	}
+}
+
+func (s *bridgeServer) rejectBusy(w http.ResponseWriter, r *http.Request) {
+	conn, err := s.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	_ = s.writeJSON(conn, map[string]any{
+		"type":    "busy",
+		"message": "另一台设备正在控制，请先断开该设备。",
+	})
+	_ = conn.WriteControl(
+		websocket.CloseMessage,
+		websocket.FormatCloseMessage(4000, "controller busy"),
+		time.Now().Add(2*time.Second),
+	)
+	_ = conn.Close()
+}
+
+func isInputMessage(messageType string) bool {
+	switch messageType {
+	case "move", "button", "wheel", "key":
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *bridgeServer) CloseClients() {

@@ -19,9 +19,13 @@ Windows。
 - 手机端全屏绝对坐标映射，带自定义光标
 - 全屏后自动请求锁定横屏；PWA manifest 声明 `orientation: landscape`
 - 左键 / 右键 / 中键、滚轮同步
-- 右下角快捷「右键」按钮，兼容只触发 `contextmenu` 的移动浏览器
+- 顶部独立控制区，鼠标移动区域不放置任何按钮
+- 快捷「右键」按钮，兼容只触发 `contextmenu` 的移动浏览器
 - **实体键盘捕获**：字母、数字、方向键、F1–F12、修饰键和常用快捷键
 - 键盘捕获不弹出软键盘；关闭、失焦或断线时自动释放所有按键
+- 同一时间只允许一个控制端，避免多台设备抢光标
+- 服务端对输入限流并合并连续鼠标移动，异常客户端不会无限占用 CPU
+- 静态资源支持 gzip 与 ETag 缓存
 - 多显示器：映射整个 Windows 虚拟桌面
 - 服务端可执行文件内嵌前端，移动 exe 后仍可运行（开机启动项需要重新设置）
 - 跨站 WebSocket 防护、无遥测
@@ -32,10 +36,10 @@ Windows。
 
 <p>
   <img src="docs/preview-mobile.png" width="320" alt="手机端连接页">
-  <img src="docs/preview-connected.png" width="320" alt="手机端已连接，移动蓝牙鼠标控制 Windows 光标，快捷键键盘捕获">
+  <img src="docs/preview-connected.png" width="320" alt="手机端已连接，顶部独立控制栏，移动区域无按钮">
 </p>
 
-> 预览使用模拟主机数据，不包含真实机器信息。
+> 预览使用测试主机数据，不包含真实局域网地址或用户名。
 
 ---
 
@@ -66,6 +70,16 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 也可以双击 `build.bat`。如果 PowerShell 已经允许运行本地脚本，也可以直接
 执行 `.\build.ps1` / `.\run.ps1`。
+
+### 安装到本机
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+或双击 `install.bat`。脚本会先停止正在运行的实例、构建、复制到
+`%LOCALAPPDATA%\Programs\OpenMouth\OpenMouth.exe`，创建开始菜单快捷方式并启动。
+可用 `-NoStart` 只安装不启动，或用 `-SkipBuild` 安装已有的 `dist\OpenMouth.exe`。
 
 `build.ps1` 使用 `CGO_ENABLED=0`、`-H=windowsgui` 和 `-trimpath` 生成
 `dist\OpenMouth.exe`。应用启动后会常驻通知区域；手动启动时默认打开控制页。
@@ -120,8 +134,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 3. 手机浏览器访问终端/托盘显示的 `http://<电脑局域网 IP>:8080`。
 4. 点「开始控制」。允许全屏后，页面会建立 WebSocket，并尝试自动锁定横屏。
 5. 移动蓝牙鼠标，电脑光标同步移动；点击/滚轮同步到电脑。
-6. 手机连接实体键盘后，点右下角「键盘」开启捕获，按键会发送到电脑。
-7. 点页面右上角「断开」结束控制；托盘菜单「退出」则会停止服务。
+6. 手机连接实体键盘后，点顶部「键盘」开启捕获，按键会发送到电脑。
+7. 点页面顶部「断开」结束控制；托盘菜单「退出」则会停止服务。
 
 第一次启动时 Windows 防火墙可能弹窗，请允许**专用网络**。若没有弹窗但手机打不开，
 以管理员身份运行：
@@ -142,17 +156,18 @@ New-NetFirewallRule -DisplayName "OpenMouth" -Direction Inbound -Protocol TCP -L
 
 ## 原理与坐标
 
-浏览器不能读取手机操作系统的全局鼠标坐标，但页面全屏后，蓝牙鼠标在页面上的
-`pointermove` 事件就是可用的位置来源。Go 服务端把视口归一化坐标映射到 Windows
-虚拟桌面，再调用 Win32 `SetCursorPos`：
+浏览器不能读取手机操作系统的全局鼠标坐标，但页面全屏后，蓝牙鼠标在**顶部控制栏
+以下移动区域**的 `pointermove` 事件就是可用的位置来源。Go 服务端把移动区域归一化
+坐标映射到 Windows 虚拟桌面，再调用 Win32 `SetCursorPos`：
 
 ```text
 x = virtual_left + round(nx * (virtual_width  - 1))
 y = virtual_top  + round(ny * (virtual_height - 1))
 ```
 
-- `nx, ny`：页面内坐标除以可视区域宽高，范围 0..1。
-- 页面左下角 → 虚拟桌面左下角；右上角 → 右上角。
+- `nx, ny`：移动区域内坐标除以移动区域宽高，范围 0..1。
+- 移动区域左下角 → 虚拟桌面左下角；右上角 → 右上角。
+- 顶部控制栏不参与坐标映射，移动区域内没有按钮。
 - 多显示器时使用虚拟桌面整体边界，而不是主屏。
 - 页面坐标是**比例映射**，因此手机横竖屏、不同分辨率都能工作；手机与电脑的
   宽高比不同时会拉伸，但四个角和屏幕边缘保持对应。
@@ -224,13 +239,16 @@ go run . --probe
 | 移动蓝牙鼠标 | 移动 Windows 光标 |
 | 左键单击 | 同步左键按下 / 抬起 |
 | 右键单击 | 同步右键；页面菜单已禁用 |
-| 右下角「右键」按钮 | 在最后光标位置发送一次右键单击，兼容只触发 `contextmenu` 的浏览器 |
+| 顶部「右键」按钮 | 在最后光标位置发送一次右键单击，兼容只触发 `contextmenu` 的浏览器 |
 | 中键 | 同步中键 |
 | 滚轮 | 同步垂直滚动；横向滚轮也支持 |
-| HUD「点击同步」 | 临时关闭/开启鼠标按键与滚轮同步 |
-| 右下角「键盘」按钮 | 开启/关闭实体键盘捕获，不弹出手机软键盘 |
-| HUD「断开」 | 断开 WebSocket，释放所有按下的鼠标键和键盘键 |
+| 顶部「点击同步」 | 临时关闭/开启鼠标按键与滚轮同步 |
+| 顶部「键盘」按钮 | 开启/关闭实体键盘捕获，不弹出手机软键盘 |
+| 顶部「断开」 | 断开 WebSocket，释放所有按下的鼠标键和键盘键 |
 | 托盘「退出」 | 关闭 HTTP/WebSocket 服务并退出程序 |
+
+页面连接后，全部控制按钮都位于独立的顶部控制栏，鼠标移动区域只保留光标和十字准星。
+同一时间只允许一个控制端；第二台设备会收到「另一台设备正在控制」的提示。
 
 「点击同步」设置会保存在浏览器本地。建议进入全屏，否则手机地址栏会压缩可用映射区域。
 iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览器视口。
@@ -238,7 +256,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 ### 键盘说明
 
 - 需要手机已经连接实体蓝牙/USB 键盘；软件无法自动检测键盘是否存在
-- 点右下角「键盘」按钮开启捕获，按钮和顶部状态会显示「键盘捕获中」
+- 点顶部「键盘」按钮开启捕获，按钮和顶部状态会显示「键盘捕获中」
 - 捕获期间页面不弹出软键盘，按键直接发送到 Windows
 - 关闭捕获、页面失焦、切后台、退出全屏或 WebSocket 断开时，会发送
   `key_reset` 并释放所有按键
@@ -262,6 +280,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 
 - 服务默认监听 `0.0.0.0`，同一局域网内知道地址的设备都能打开页面并请求控制。
   仅建议在可信家庭/办公 Wi-Fi 使用，**不要暴露到公网**。
+- 同一时间只接受一个 WebSocket 控制端；后连接者会立即被拒绝。
 - WebSocket 会校验 `Origin` 与 `Host` 是否一致，阻止其他网站发起跨站 WebSocket
   连接（CSWSH）。
 - 页面没有登录/PIN。需要更强隔离时，使用防火墙限制来源 IP，或改成只监听
@@ -312,12 +331,16 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 服务端欢迎消息：
 
 ```json
-{"type":"welcome","name":"OpenMouth","version":"0.4.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
+{"type":"welcome","name":"OpenMouth","version":"0.5.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
 ```
 
 - `input.available` 表示服务端当前会话是否允许注入输入；如果启动会话不对，
   手机端会显示「无鼠标权限」提示。
+- 同一时间只允许一个控制端。第二个连接会收到 `{"type":"busy"}`，随后以
+  WebSocket close code `4000` 断开。
 - 连接断开时，服务端会自动释放该连接仍按下的鼠标键和键盘键，避免卡键。
+- 服务端对每条连接限制输入消息速率，并合并短时间内的连续鼠标移动；键盘/鼠标
+  按键不会被重排。
 
 ---
 
@@ -340,11 +363,14 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 ├─ tray.go                   # MyGo 托盘菜单、设置窗口、运行时重启
 ├─ config.go                 # 监听配置读写
 ├─ server.go                 # HTTP + WebSocket 服务
+├─ input_queue.go            # 输入串行化、鼠标移动合并
+├─ rate_limit.go             # 每连接输入限流
+├─ static_server.go          # 静态资源 gzip + ETag 缓存
 ├─ mouse.go / mouse_windows.go / mouse_other.go
 │                            # 坐标映射、Win32 鼠标与键盘注入
 ├─ keymap.go                 # KeyboardEvent.code → Windows VK
 ├─ assets.go / version.go    # 内嵌前端与版本
-├─ server_test.go / mouse_test.go / keyboard_test.go / config_test.go
+├─ *_test.go                 # 单元与 WebSocket 协议测试
 ├─ static/
 │  ├─ index.html
 │  ├─ style.css
@@ -354,6 +380,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 │  ├─ tray-32.png
 │  └─ favicon.svg
 ├─ build.ps1 / build.bat / run.ps1 / start.bat
+├─ install.ps1 / install.bat
 ├─ tools/allow-firewall.ps1
 ├─ docs/                     # 页面预览截图
 ├─ .github/                  # CI 与 Issue/PR 模板
@@ -373,8 +400,8 @@ go vet ./...
 ```
 
 测试使用假的输入控制器，不会移动真实光标；覆盖归一化映射、静态资源/信息接口、
-WebSocket 握手与 Origin 校验、鼠标/按键/滚轮消息、键盘映射与按键释放、监听配置
-的读写和校验。
+gzip/ETag 缓存、WebSocket 握手与 Origin 校验、单控制端拒绝、输入限流、鼠标/键盘
+消息、断开时按键释放，以及监听配置的读写和校验。
 
 开发约定、手工测试清单和提交注意事项见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
@@ -387,8 +414,9 @@ WebSocket 握手与 Origin 校验、鼠标/按键/滚轮消息、键盘映射与
 - 构建依赖 MyGo 当前要求的 Go 1.27.3+；运行时不需要 Go。
 - 自动横屏依赖 Screen Orientation API：必须已进入全屏，且部分浏览器/系统不支持；
   不支持时请手动旋转手机。
-- 浏览器只能拿到页面内的指针事件，不能拿到手机系统级全局坐标；因此页面必须
-  在前台，坐标范围就是页面视口。
+- 浏览器只能拿到页面内的指针事件，不能拿到手机系统级全局坐标；页面必须在前台，
+  且只有顶部控制栏以下的区域参与坐标映射。
+- 同一时间只允许一个控制端；需要换设备时先断开当前设备。
 - 不能控制以管理员身份运行的程序的安全桌面/UAC 界面（Windows 输入隔离）。
 - 如果手机浏览器把蓝牙鼠标事件合并/降频，移动可能不如原生触控板跟手；本项目
   已用 `requestAnimationFrame` 合并发送，尽量降低延迟。

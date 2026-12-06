@@ -67,6 +67,7 @@ func runServerOnly(cfg appConfig) {
 		log.Fatal(err)
 	}
 	if err := server.Start(cfg.Host, cfg.Port); err != nil {
+		server.releaseInput()
 		log.Fatalf("listen on %s:%d: %v", cfg.Host, cfg.Port, err)
 	}
 	log.Printf("%s %s", appName, appVersion)
@@ -82,5 +83,5 @@ func runServerOnly(cfg appConfig) {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = server.Shutdown(shutdownCtx)
-	mouse.ReleaseKeys()
+	server.releaseInput()
 }
