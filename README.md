@@ -1,5 +1,8 @@
 # OpenMouth · 手机鼠标桥
 
+[![tests](https://github.com/schaepher/web-mouse/actions/workflows/tests.yml/badge.svg)](https://github.com/schaepher/web-mouse/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 把一台连着蓝牙鼠标的手机，变成 Windows 的**绝对定位鼠标**。手机浏览器打开网页，
 移动蓝牙鼠标，Windows 光标就会跳到虚拟桌面上的对应位置。
 
@@ -36,6 +39,8 @@
 下载或克隆仓库后，在项目根目录、**要被控制的 Windows 电脑的交互式桌面**上运行：
 
 ```powershell
+git clone https://github.com/schaepher/web-mouse.git
+cd web-mouse
 python server.py
 ```
 

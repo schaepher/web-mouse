@@ -10,6 +10,8 @@
 - 无第三方运行时依赖
 
 ```powershell
+git clone https://github.com/schaepher/web-mouse.git
+cd web-mouse
 python -m unittest discover -s tests -v
 ```
 
