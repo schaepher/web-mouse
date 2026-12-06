@@ -20,6 +20,7 @@ Windows。
 - 全屏后自动请求锁定横屏；PWA manifest 声明 `orientation: landscape`
 - 左键 / 右键 / 中键、滚轮同步
 - 鼠标侧键（后退 X1 / 前进 X2）同步
+- 顶部显示后退/前进侧键映射按钮，可直接触发，也会高亮实体侧键状态
 - 顶部独立控制区，鼠标移动区域不放置任何按钮
 - 快捷「右键」按钮，兼容只触发 `contextmenu` 的移动浏览器
 - **实体键盘捕获**：字母、数字、方向键、F1–F12、修饰键和常用快捷键
@@ -243,6 +244,7 @@ go run . --probe
 | 顶部「右键」按钮 | 在最后光标位置发送一次右键单击，兼容只触发 `contextmenu` 的浏览器 |
 | 中键 | 同步中键 |
 | 鼠标侧键 | 后退（X1）/ 前进（X2）同步到 Windows |
+| 顶部「后退/前进」 | 直接触发对应侧键；实体侧键按下时顶部按钮会高亮 |
 | 滚轮 | 同步垂直滚动；横向滚轮也支持 |
 | 顶部「点击同步」 | 临时关闭/开启鼠标按键与滚轮同步 |
 | 顶部「键盘」按钮 | 开启/关闭实体键盘捕获，不弹出手机软键盘 |
@@ -337,7 +339,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 服务端欢迎消息：
 
 ```json
-{"type":"welcome","name":"OpenMouth","version":"0.6.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
+{"type":"welcome","name":"OpenMouth","version":"0.6.1","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
 ```
 
 - `input.available` 表示服务端当前会话是否允许注入输入；如果启动会话不对，

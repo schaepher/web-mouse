@@ -735,6 +735,34 @@ h1 em {
   line-height: 1;
 }
 
+.side-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.side-action {
+  gap: 4px;
+  min-width: 0;
+  padding: 0 9px;
+}
+
+.side-arrow {
+  color: var(--acid);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.side-action.is-active {
+  border-color: var(--acid);
+  background: var(--acid);
+  color: #080b06;
+}
+
+.side-action.is-active .side-arrow {
+  color: #080b06;
+}
+
 .keyboard-action.is-active {
   border-color: var(--acid);
   background: var(--acid);
@@ -987,6 +1015,14 @@ body.connected .toast {
     height: 32px;
     padding: 0 9px;
     font-size: 9px;
+  }
+
+  .side-action {
+    padding: 0 7px;
+  }
+
+  .side-arrow {
+    font-size: 12px;
   }
 
   .hud-btn.icon {

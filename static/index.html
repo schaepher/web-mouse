@@ -101,6 +101,7 @@
           <span aria-hidden="true">⌨</span> 键盘捕获中
         </div>
         <div class="rotate-note" aria-hidden="true"><span>↻</span> 建议横屏</div>
+        <button class="hud-btn danger" id="disconnectBtn" type="button">断开</button>
       </div>
 
       <div class="hud-actions">
@@ -115,10 +116,19 @@
           <span class="mouse-action-dot" aria-hidden="true"></span>
           <span>右键</span>
         </button>
+        <div class="side-actions" role="group" aria-label="鼠标侧键映射">
+          <button class="hud-btn side-action" id="backButton" type="button" aria-pressed="false" title="鼠标后退侧键 (X1)" aria-label="鼠标后退侧键 X1">
+            <span class="side-arrow" aria-hidden="true">←</span>
+            <span>后退</span>
+          </button>
+          <button class="hud-btn side-action" id="forwardButton" type="button" aria-pressed="false" title="鼠标前进侧键 (X2)" aria-label="鼠标前进侧键 X2">
+            <span class="side-arrow" aria-hidden="true">→</span>
+            <span>前进</span>
+          </button>
+        </div>
         <button class="hud-btn icon" id="fsBtn" type="button" aria-label="切换全屏" title="切换全屏">
           <span aria-hidden="true">⛶</span>
         </button>
-        <button class="hud-btn danger" id="disconnectBtn" type="button">断开</button>
       </div>
     </div>
 

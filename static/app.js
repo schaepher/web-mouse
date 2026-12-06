@@ -22,6 +22,8 @@
   const keyboardBtn = $("keyboardBtn");
   const keyboardStatus = $("keyboardStatus");
   const keySink = $("keySink");
+  const backButton = $("backButton");
+  const forwardButton = $("forwardButton");
 
   const storageKey = "openmouth.clickSync";
 
@@ -42,6 +44,7 @@
     activePointers: new Map(),
     sideButtons: new Map(),
     sideTimers: new Map(),
+    sideFlashTimers: new Map(),
     sideHandledAt: new Map(),
     clickSync: readBool(storageKey, true),
     heartbeat: 0,
@@ -231,9 +234,46 @@
     return button === 3 || button === 4;
   }
 
+  function sideButtonElement(button) {
+    if (button === 3) return backButton;
+    if (button === 4) return forwardButton;
+    return null;
+  }
+
+  function setSidePressedVisual(button, pressed) {
+    const element = sideButtonElement(button);
+    if (!element) return;
+    element.classList.toggle("is-active", pressed);
+    element.setAttribute("aria-pressed", pressed ? "true" : "false");
+  }
+
+  function flashSideButton(button) {
+    const element = sideButtonElement(button);
+    if (!element) return;
+    const existing = state.sideFlashTimers.get(button);
+    if (existing) window.clearTimeout(existing);
+    element.classList.add("is-fired");
+    state.sideFlashTimers.set(
+      button,
+      window.setTimeout(() => {
+        element.classList.remove("is-fired");
+        state.sideFlashTimers.delete(button);
+      }, 180)
+    );
+  }
+
+  function fireSideButton(button) {
+    if (!state.connected) return;
+    const point = { x: state.lastPoint.x, y: state.lastPoint.y };
+    sendButton(point, button, "down");
+    sendButton(point, button, "up");
+    flashSideButton(button);
+  }
+
   function releaseSideButton(button, point = state.lastPoint) {
     if (!state.sideButtons.has(button)) return false;
     state.sideButtons.delete(button);
+    setSidePressedVisual(button, false);
     const timer = state.sideTimers.get(button);
     if (timer) {
       window.clearTimeout(timer);
@@ -266,6 +306,7 @@
 
     state.sideButtons.set(event.button, point);
     sendButton(point, event.button, "down");
+    setSidePressedVisual(event.button, true);
     try {
       if (event.pointerId !== undefined) {
         pad.setPointerCapture(event.pointerId);
@@ -482,6 +523,12 @@
     releaseAllSideButtons();
     state.sideButtons.clear();
     state.sideHandledAt.clear();
+    setSidePressedVisual(3, false);
+    setSidePressedVisual(4, false);
+    for (const timer of state.sideFlashTimers.values()) {
+      window.clearTimeout(timer);
+    }
+    state.sideFlashTimers.clear();
     window.clearTimeout(state.rightClickTimer);
     rightClickBtn.classList.remove("is-fired");
     rightClickLabel.textContent = "右键";
@@ -854,6 +901,7 @@
       state.sideHandledAt.set(event.button, performance.now());
       sendButton(point, event.button, "down");
       sendButton(point, event.button, "up");
+      flashSideButton(event.button);
     }
   }
 
@@ -922,6 +970,14 @@
     fireRightClick();
   });
   rightClickBtn.addEventListener("contextmenu", (event) => event.preventDefault());
+  backButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    fireSideButton(3);
+  });
+  forwardButton.addEventListener("click", (event) => {
+    event.preventDefault();
+    fireSideButton(4);
+  });
 
   window.addEventListener("keydown", onKeyboardDown, true);
   window.addEventListener("keyup", onKeyboardUp, true);
