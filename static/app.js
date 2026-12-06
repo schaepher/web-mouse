@@ -40,6 +40,9 @@
     lastRightButtonAt: 0,
     rightClickTimer: 0,
     activePointers: new Map(),
+    sideButtons: new Map(),
+    sideTimers: new Map(),
+    sideHandledAt: new Map(),
     clickSync: readBool(storageKey, true),
     heartbeat: 0,
     lastPong: 0,
@@ -224,6 +227,81 @@
     );
   }
 
+  function isSideButton(button) {
+    return button === 3 || button === 4;
+  }
+
+  function releaseSideButton(button, point = state.lastPoint) {
+    if (!state.sideButtons.has(button)) return false;
+    state.sideButtons.delete(button);
+    const timer = state.sideTimers.get(button);
+    if (timer) {
+      window.clearTimeout(timer);
+      state.sideTimers.delete(button);
+    }
+    state.sideHandledAt.set(button, performance.now());
+    sendButton(point, button, "up");
+    return true;
+  }
+
+  function releaseAllSideButtons(point = state.lastPoint) {
+    for (const button of [...state.sideButtons.keys()]) {
+      releaseSideButton(button, point);
+    }
+    for (const timer of state.sideTimers.values()) {
+      window.clearTimeout(timer);
+    }
+    state.sideTimers.clear();
+  }
+
+  function beginSideButton(event) {
+    if (!state.connected || !isSideButton(event.button)) return;
+    event.preventDefault();
+    state.lastPointerType = "mouse";
+    const point = pointFromEvent(event);
+    state.lastPoint = point;
+    moveDot(event.clientX, event.clientY);
+    showDot();
+    if (!state.clickSync || state.sideButtons.has(event.button)) return;
+
+    state.sideButtons.set(event.button, point);
+    sendButton(point, event.button, "down");
+    try {
+      if (event.pointerId !== undefined) {
+        pad.setPointerCapture(event.pointerId);
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    const button = event.button;
+    const existing = state.sideTimers.get(button);
+    if (existing) window.clearTimeout(existing);
+    state.sideTimers.set(
+      button,
+      window.setTimeout(() => {
+        state.sideTimers.delete(button);
+        releaseSideButton(button, state.lastPoint);
+      }, 2000)
+    );
+  }
+
+  function endSideButton(event) {
+    if (!isSideButton(event.button) || !state.sideButtons.has(event.button)) {
+      return false;
+    }
+    event.preventDefault();
+    const hasCoordinates =
+      Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+    const point = hasCoordinates ? pointFromEvent(event) : state.lastPoint;
+    if (hasCoordinates) {
+      state.lastPoint = point;
+      moveDot(event.clientX, event.clientY);
+      showDot();
+    }
+    releaseSideButton(event.button, point);
+    return true;
+  }
+
   function sendHello() {
     if (!state.connected) return;
     send({
@@ -401,6 +479,9 @@
       state.raf = 0;
     }
     state.activePointers.clear();
+    releaseAllSideButtons();
+    state.sideButtons.clear();
+    state.sideHandledAt.clear();
     window.clearTimeout(state.rightClickTimer);
     rightClickBtn.classList.remove("is-fired");
     rightClickLabel.textContent = "右键";
@@ -512,6 +593,7 @@
   }
 
   function disconnect() {
+    releaseAllSideButtons();
     if (state.keyboardActive) setKeyboardActive(false);
     if (!state.ws) {
       finalizeDisconnect();
@@ -537,6 +619,7 @@
     state.clickSync = !state.clickSync;
     writeBool(storageKey, state.clickSync);
     updateClickToggle();
+    if (!state.clickSync) releaseAllSideButtons();
     showToast(state.clickSync ? "点击同步已开启" : "点击同步已关闭");
   }
 
@@ -627,6 +710,10 @@
 
   function onPointerDown(event) {
     if (!state.connected) return;
+    if (event.pointerType === "mouse" && isSideButton(event.button)) {
+      beginSideButton(event);
+      return;
+    }
     if (event.pointerType === "mouse" && (event.button < 0 || event.button > 2)) {
       return;
     }
@@ -717,14 +804,57 @@
 
   function onPointerUp(event) {
     if (!state.connected) return;
+    if (isSideButton(event.button)) {
+      event.preventDefault();
+      endSideButton(event);
+      return;
+    }
     if (!state.activePointers.has(event.pointerId)) return;
     event.preventDefault();
     releasePointer(event, "up");
   }
 
   function onPointerCancel(event) {
+    releaseAllSideButtons();
     if (!state.activePointers.has(event.pointerId)) return;
     releasePointer(event, "up");
+  }
+
+  function onMouseDown(event) {
+    if (!state.connected || !isSideButton(event.button)) return;
+    beginSideButton(event);
+  }
+
+  function onMouseUp(event) {
+    if (!state.connected || !isSideButton(event.button)) return;
+    event.preventDefault();
+    endSideButton(event);
+  }
+
+  function onAuxClick(event) {
+    event.preventDefault();
+    if (!state.connected || !isSideButton(event.button)) return;
+    const hasCoordinates =
+      Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+    const point = hasCoordinates ? pointFromEvent(event) : state.lastPoint;
+    if (hasCoordinates) {
+      state.lastPoint = point;
+      moveDot(event.clientX, event.clientY);
+      showDot();
+    }
+    if (state.sideButtons.has(event.button)) {
+      releaseSideButton(event.button, point);
+      return;
+    }
+
+    // Some browsers surface side buttons only as auxclick. If no down was
+    // observed, send a complete click once.
+    const lastHandled = state.sideHandledAt.get(event.button) || 0;
+    if (state.clickSync && performance.now() - lastHandled > 800) {
+      state.sideHandledAt.set(event.button, performance.now());
+      sendButton(point, event.button, "down");
+      sendButton(point, event.button, "up");
+    }
   }
 
   function onWheel(event) {
@@ -796,6 +926,7 @@
   window.addEventListener("keydown", onKeyboardDown, true);
   window.addEventListener("keyup", onKeyboardUp, true);
   window.addEventListener("blur", () => {
+    releaseAllSideButtons();
     if (state.keyboardActive) setKeyboardActive(false);
   });
   document.addEventListener("pointerdown", () => {
@@ -807,6 +938,8 @@
   pad.addEventListener("pointerdown", onPointerDown);
   pad.addEventListener("pointerup", onPointerUp);
   pad.addEventListener("pointercancel", onPointerCancel);
+  pad.addEventListener("mousedown", onMouseDown);
+  pad.addEventListener("mouseup", onMouseUp);
   pad.addEventListener("lostpointercapture", (event) => {
     if (state.activePointers.has(event.pointerId)) {
       releasePointer(event, "up");
@@ -816,7 +949,7 @@
     if (state.activePointers.size === 0) hideDot();
   });
   pad.addEventListener("contextmenu", onContextMenu);
-  pad.addEventListener("auxclick", (event) => event.preventDefault());
+  pad.addEventListener("auxclick", onAuxClick);
   pad.addEventListener("wheel", onWheel, { passive: false });
 
   window.addEventListener("resize", onViewportChange);
@@ -839,6 +972,7 @@
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+      releaseAllSideButtons();
       setKeyboardActive(false, true);
       return;
     }

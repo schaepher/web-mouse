@@ -258,7 +258,7 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 		s.input.Send(inputEvent{kind: inputMove, x: x, y: y})
 		return nil
 	case "button":
-		if msg.Button == nil || *msg.Button < 0 || *msg.Button > 2 {
+		if msg.Button == nil || *msg.Button < 0 || *msg.Button > 4 {
 			return s.sendError(conn, "invalid button")
 		}
 		if msg.Action != "down" && msg.Action != "up" {
@@ -369,7 +369,7 @@ func (s *bridgeServer) Shutdown(ctx context.Context) error {
 func (s *bridgeServer) releaseInput() {
 	s.input.Close()
 	s.mouse.ReleaseKeys()
-	for button := 0; button < 3; button++ {
+	for button := 0; button < 5; button++ {
 		_ = s.mouse.Button(button, false)
 	}
 }

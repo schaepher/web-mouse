@@ -30,8 +30,13 @@ const (
 	mouseEventRightUp    = 0x0010
 	mouseEventMiddleDown = 0x0020
 	mouseEventMiddleUp   = 0x0040
+	mouseEventXDown      = 0x0080
+	mouseEventXUp        = 0x0100
 	mouseEventWheel      = 0x0800
 	mouseEventHWheel     = 0x1000
+
+	xButton1 = 0x0001
+	xButton2 = 0x0002
 )
 
 var (
@@ -221,23 +226,45 @@ func (m *windowsMouse) MoveNormalized(nx, ny float64) (int, int) {
 	return x, y
 }
 
-var buttonFlags = [3][2]uint32{
-	{mouseEventLeftDown, mouseEventLeftUp},
-	{mouseEventMiddleDown, mouseEventMiddleUp},
-	{mouseEventRightDown, mouseEventRightUp},
+type mouseButtonAction struct {
+	flags uint32
+	data  uint32
+}
+
+var buttonActions = [5]mouseButtonAction{
+	{flags: mouseEventLeftDown},
+	{flags: mouseEventMiddleDown},
+	{flags: mouseEventRightDown},
+	{flags: mouseEventXDown, data: xButton1},
+	{flags: mouseEventXDown, data: xButton2},
+}
+
+var buttonReleaseActions = [5]mouseButtonAction{
+	{flags: mouseEventLeftUp},
+	{flags: mouseEventMiddleUp},
+	{flags: mouseEventRightUp},
+	{flags: mouseEventXUp, data: xButton1},
+	{flags: mouseEventXUp, data: xButton2},
+}
+
+func mouseButtonInput(button int, down bool) (mouseButtonAction, bool) {
+	if button < 0 || button >= len(buttonActions) {
+		return mouseButtonAction{}, false
+	}
+	if down {
+		return buttonActions[button], true
+	}
+	return buttonReleaseActions[button], true
 }
 
 func (m *windowsMouse) Button(button int, down bool) bool {
-	if button < 0 || button >= len(buttonFlags) {
+	action, ok := mouseButtonInput(button, down)
+	if !ok {
 		return false
-	}
-	flags := buttonFlags[button][1]
-	if down {
-		flags = buttonFlags[button][0]
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	err := m.sendInput(flags, 0)
+	err := m.sendInput(action.flags, action.data)
 	m.setInjectionResult(err)
 	return err == nil
 }

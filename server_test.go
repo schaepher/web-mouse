@@ -203,6 +203,43 @@ func TestStaticAndInfo(t *testing.T) {
 	}
 }
 
+func TestMouseSideButtons(t *testing.T) {
+	mouse, _, ts := newTestServer(t)
+	conn := dialWS(t, ts, ts.URL)
+	defer conn.Close()
+	_ = readWSJSON(t, conn)
+
+	for _, button := range []int{3, 4} {
+		for _, action := range []string{"down", "up"} {
+			if err := conn.WriteJSON(map[string]any{
+				"type": "button", "x": 0.5, "y": 0.5, "button": button, "action": action,
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	waitFor(t, "side button events", func() bool {
+		_, buttons, _ := mouse.snapshot()
+		return len(buttons) >= 4
+	})
+	_, buttons, _ := mouse.snapshot()
+	want := [][2]int{{3, 1}, {3, 0}, {4, 1}, {4, 0}}
+	for i := range want {
+		if buttons[i] != want[i] {
+			t.Fatalf("button event %d = %v, want %v", i, buttons[i], want[i])
+		}
+	}
+
+	if err := conn.WriteJSON(map[string]any{
+		"type": "button", "x": 0.5, "y": 0.5, "button": 5, "action": "down",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := readWSJSON(t, conn); err["type"] != "error" {
+		t.Fatalf("invalid side button response = %#v", err)
+	}
+}
+
 func TestWebSocketProtocol(t *testing.T) {
 	mouse, _, ts := newTestServer(t)
 	conn := dialWS(t, ts, ts.URL)

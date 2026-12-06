@@ -19,6 +19,7 @@ Windows。
 - 手机端全屏绝对坐标映射，带自定义光标
 - 全屏后自动请求锁定横屏；PWA manifest 声明 `orientation: landscape`
 - 左键 / 右键 / 中键、滚轮同步
+- 鼠标侧键（后退 X1 / 前进 X2）同步
 - 顶部独立控制区，鼠标移动区域不放置任何按钮
 - 快捷「右键」按钮，兼容只触发 `contextmenu` 的移动浏览器
 - **实体键盘捕获**：字母、数字、方向键、F1–F12、修饰键和常用快捷键
@@ -241,6 +242,7 @@ go run . --probe
 | 右键单击 | 同步右键；页面菜单已禁用 |
 | 顶部「右键」按钮 | 在最后光标位置发送一次右键单击，兼容只触发 `contextmenu` 的浏览器 |
 | 中键 | 同步中键 |
+| 鼠标侧键 | 后退（X1）/ 前进（X2）同步到 Windows |
 | 滚轮 | 同步垂直滚动；横向滚轮也支持 |
 | 顶部「点击同步」 | 临时关闭/开启鼠标按键与滚轮同步 |
 | 顶部「键盘」按钮 | 开启/关闭实体键盘捕获，不弹出手机软键盘 |
@@ -315,6 +317,8 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 {"type":"move","x":0.42,"y":0.71}
 {"type":"button","x":0.42,"y":0.71,"button":0,"action":"down"}
 {"type":"button","x":0.42,"y":0.71,"button":0,"action":"up"}
+{"type":"button","x":0.42,"y":0.71,"button":3,"action":"down"}
+{"type":"button","x":0.42,"y":0.71,"button":4,"action":"up"}
 {"type":"wheel","x":0.42,"y":0.71,"delta":-120,"horizontal":false}
 {"type":"key","action":"down","code":"KeyA","repeat":false}
 {"type":"key","action":"up","code":"KeyA"}
@@ -323,7 +327,9 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 ```
 
 - `x`, `y` 为 0..1 的归一化坐标；服务端会 clamp。
-- `button`：`0` 左键、`1` 中键、`2` 右键。
+- `button`：`0` 左键、`1` 中键、`2` 右键、`3` 后退、`4` 前进。
+- 侧键会阻止页面默认的浏览历史导航；手机浏览器或系统若在页面之前拦截侧键，
+  则无法保证捕获。
 - `delta`：Windows 滚轮增量，常规一格为 `±120`。
 - `key.code` 使用浏览器的 `KeyboardEvent.code`，由服务端映射为 Windows VK；
   未知 code 会被拒绝。`key_reset` 释放该连接所有键盘按键。
@@ -331,7 +337,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 服务端欢迎消息：
 
 ```json
-{"type":"welcome","name":"OpenMouth","version":"0.5.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
+{"type":"welcome","name":"OpenMouth","version":"0.6.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
 ```
 
 - `input.available` 表示服务端当前会话是否允许注入输入；如果启动会话不对，
@@ -411,6 +417,8 @@ gzip/ETag 缓存、WebSocket 握手与 Origin 校验、单控制端拒绝、输�
 - 键盘捕获只支持手机已连接的实体键盘，不弹出软键盘；手机输入法组合不在支持范围内。
 - Win、Alt+Tab、Ctrl+Alt+Del 等系统级快捷键可能无法捕获或注入；字符遵循 Windows
   键盘布局。
+- 鼠标侧键可能被手机系统或浏览器保留为页面后退/前进；页面会阻止其默认行为，
+  但无法覆盖页面之前的系统级拦截。
 - 构建依赖 MyGo 当前要求的 Go 1.27.3+；运行时不需要 Go。
 - 自动横屏依赖 Screen Orientation API：必须已进入全屏，且部分浏览器/系统不支持；
   不支持时请手动旋转手机。
