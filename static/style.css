@@ -780,6 +780,11 @@ h1 em {
   color: var(--acid);
 }
 
+.touchpad-speed {
+  color: var(--acid);
+  padding: 0 9px;
+}
+
 .hud-btn[hidden] {
   display: none;
 }
@@ -1251,6 +1256,10 @@ body.connected .toast {
 
   .touchpad-action,
   .wheel-dir-action {
+    padding: 0 7px;
+  }
+
+  .touchpad-speed {
     padding: 0 7px;
   }
 

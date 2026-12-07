@@ -26,6 +26,7 @@
   const forwardButton = $("forwardButton");
   const touchpadBtn = $("touchpadBtn");
   const wheelDirBtn = $("wheelDirBtn");
+  const touchpadSpeedBtn = $("touchpadSpeedBtn");
   const mouseMonitorTrack = $("mouseMonitorTrack");
   const reconnectLayer = $("reconnectLayer");
   const reconnectTitle = $("reconnectTitle");
@@ -38,7 +39,19 @@
   const storageKey = "openmouth.clickSync";
   const touchpadStorageKey = "openmouth.touchpad";
   const touchpadDirectionKey = "openmouth.touchpadNatural";
-  const TOUCHPAD_SENSITIVITY = 1.8;
+  const touchpadSpeedKey = "openmouth.touchpadSpeed";
+  const TOUCHPAD_SPEEDS = [0.8, 1.2, 1.8, 2.5, 3.5];
+  const DEFAULT_TOUCHPAD_SPEED = 1.8;
+
+  function readTouchpadSpeed() {
+    try {
+      const value = Number(localStorage.getItem(touchpadSpeedKey));
+      if (TOUCHPAD_SPEEDS.includes(value)) return value;
+    } catch (_) {
+      /* localStorage can be unavailable in private mode. */
+    }
+    return DEFAULT_TOUCHPAD_SPEED;
+  }
 
   const state = {
     ws: null,
@@ -63,6 +76,7 @@
     mouseLog: [],
     touchpadMode: readBool(touchpadStorageKey, false),
     touchpadNatural: readBool(touchpadDirectionKey, true),
+    touchpadSpeed: readTouchpadSpeed(),
     touchpadGesture: {
       touches: new Map(),
       maxTouches: 0,
@@ -111,6 +125,14 @@
   function writeBool(key, value) {
     try {
       localStorage.setItem(key, value ? "1" : "0");
+    } catch (_) {
+      /* localStorage can be unavailable in private mode. */
+    }
+  }
+
+  function writeNumber(key, value) {
+    try {
+      localStorage.setItem(key, String(value));
     } catch (_) {
       /* localStorage can be unavailable in private mode. */
     }
@@ -268,8 +290,8 @@
 
   function queueRelative(dx, dy) {
     if (!state.connected) return;
-    state.relative.dx += dx * TOUCHPAD_SENSITIVITY;
-    state.relative.dy += dy * TOUCHPAD_SENSITIVITY;
+    state.relative.dx += dx * state.touchpadSpeed;
+    state.relative.dy += dy * state.touchpadSpeed;
     if (state.relative.raf) return;
     state.relative.raf = requestAnimationFrame(flushRelative);
   }
@@ -923,6 +945,12 @@
     wheelDirBtn.hidden = !state.touchpadMode;
     wheelDirBtn.textContent = state.touchpadNatural ? "滚轮 自然" : "滚轮 传统";
     wheelDirBtn.setAttribute("aria-pressed", state.touchpadNatural ? "true" : "false");
+    touchpadSpeedBtn.hidden = !state.touchpadMode;
+    touchpadSpeedBtn.textContent = `速度 ${state.touchpadSpeed.toFixed(1)}x`;
+    touchpadSpeedBtn.setAttribute(
+      "aria-label",
+      `触控板速度 ${state.touchpadSpeed.toFixed(1)} 倍，点击切换`
+    );
   }
 
   function toggleTouchpadMode() {
@@ -940,6 +968,15 @@
     writeBool(touchpadDirectionKey, state.touchpadNatural);
     updateTouchpadUi();
     showToast(state.touchpadNatural ? "滚轮方向：自然" : "滚轮方向：传统");
+  }
+
+  function cycleTouchpadSpeed() {
+    if (!state.touchpadMode) return;
+    const index = TOUCHPAD_SPEEDS.indexOf(state.touchpadSpeed);
+    state.touchpadSpeed = TOUCHPAD_SPEEDS[(index + 1) % TOUCHPAD_SPEEDS.length];
+    writeNumber(touchpadSpeedKey, state.touchpadSpeed);
+    updateTouchpadUi();
+    showToast(`触控板速度：${state.touchpadSpeed.toFixed(1)}x`);
   }
 
   function focusKeyboardSink() {
@@ -1480,6 +1517,10 @@
   wheelDirBtn.addEventListener("click", (event) => {
     event.preventDefault();
     toggleWheelDirection();
+  });
+  touchpadSpeedBtn.addEventListener("click", (event) => {
+    event.preventDefault();
+    cycleTouchpadSpeed();
   });
   reconnectNowBtn.addEventListener("click", retryReconnectNow);
   reconnectCancelBtn.addEventListener("click", cancelAutoReconnect);
