@@ -764,6 +764,26 @@ h1 em {
   color: #080b06;
 }
 
+.touchpad-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.touchpad-action.is-active {
+  border-color: var(--acid);
+  background: var(--acid);
+  color: #080b06;
+}
+
+.wheel-dir-action {
+  color: var(--acid);
+}
+
+.hud-btn[hidden] {
+  display: none;
+}
+
 .mouse-monitor {
   flex: 1 0 100%;
   display: flex;
@@ -1222,6 +1242,15 @@ body.connected .toast {
   }
 
   .side-action {
+    padding: 0 7px;
+  }
+
+  .touchpad-actions {
+    gap: 4px;
+  }
+
+  .touchpad-action,
+  .wheel-dir-action {
     padding: 0 7px;
   }
 

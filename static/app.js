@@ -24,6 +24,8 @@
   const keySink = $("keySink");
   const backButton = $("backButton");
   const forwardButton = $("forwardButton");
+  const touchpadBtn = $("touchpadBtn");
+  const wheelDirBtn = $("wheelDirBtn");
   const mouseMonitorTrack = $("mouseMonitorTrack");
   const reconnectLayer = $("reconnectLayer");
   const reconnectTitle = $("reconnectTitle");
@@ -34,6 +36,8 @@
   const reconnectCancelBtn = $("reconnectCancelBtn");
 
   const storageKey = "openmouth.clickSync";
+  const touchpadStorageKey = "openmouth.touchpad";
+  const touchpadDirectionKey = "openmouth.touchpadNatural";
 
   const state = {
     ws: null,
@@ -55,6 +59,23 @@
     sideFlashTimers: new Map(),
     sideHandledAt: new Map(),
     mouseLog: [],
+    touchpadMode: readBool(touchpadStorageKey, false),
+    touchpadNatural: readBool(touchpadDirectionKey, true),
+    touchpadGesture: {
+      touches: new Map(),
+      maxTouches: 0,
+      startAt: 0,
+      startX: 0,
+      startY: 0,
+      singleMoved: false,
+      twoStartAt: 0,
+      twoStartX: 0,
+      twoStartY: 0,
+      lastAverageY: 0,
+      twoMoved: false,
+      scrolled: false,
+      scrollAccum: 0,
+    },
     clickSync: readBool(storageKey, true),
     heartbeat: 0,
     lastPong: 0,
@@ -584,6 +605,7 @@
       state.raf = 0;
     }
     state.activePointers.clear();
+    resetTouchpadGesture();
     releaseAllSideButtons();
     state.sideButtons.clear();
     state.sideHandledAt.clear();
@@ -863,6 +885,31 @@
     showToast(state.clickSync ? "点击同步已开启" : "点击同步已关闭");
   }
 
+  function updateTouchpadUi() {
+    touchpadBtn.classList.toggle("is-active", state.touchpadMode);
+    touchpadBtn.setAttribute("aria-pressed", state.touchpadMode ? "true" : "false");
+    wheelDirBtn.hidden = !state.touchpadMode;
+    wheelDirBtn.textContent = state.touchpadNatural ? "滚轮 自然" : "滚轮 传统";
+    wheelDirBtn.setAttribute("aria-pressed", state.touchpadNatural ? "true" : "false");
+  }
+
+  function toggleTouchpadMode() {
+    if (!state.connected) return;
+    state.touchpadMode = !state.touchpadMode;
+    writeBool(touchpadStorageKey, state.touchpadMode);
+    resetTouchpadGesture();
+    updateTouchpadUi();
+    syncConsoleLayout();
+    showToast(state.touchpadMode ? "触控板模式已开启" : "触控板模式已关闭");
+  }
+
+  function toggleWheelDirection() {
+    state.touchpadNatural = !state.touchpadNatural;
+    writeBool(touchpadDirectionKey, state.touchpadNatural);
+    updateTouchpadUi();
+    showToast(state.touchpadNatural ? "滚轮方向：自然" : "滚轮方向：传统");
+  }
+
   function focusKeyboardSink() {
     if (!state.keyboardActive) return;
     try {
@@ -939,8 +986,199 @@
     );
   }
 
+  function resetTouchpadGesture() {
+    const gesture = state.touchpadGesture;
+    for (const pointerId of gesture.touches.keys()) {
+      try {
+        if (pad.hasPointerCapture?.(pointerId)) {
+          pad.releasePointerCapture(pointerId);
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    gesture.touches.clear();
+    gesture.maxTouches = 0;
+    gesture.startAt = 0;
+    gesture.startX = 0;
+    gesture.startY = 0;
+    gesture.singleMoved = false;
+    gesture.twoStartAt = 0;
+    gesture.twoStartX = 0;
+    gesture.twoStartY = 0;
+    gesture.lastAverageY = 0;
+    gesture.twoMoved = false;
+    gesture.scrolled = false;
+    gesture.scrollAccum = 0;
+  }
+
+  function touchpadAverage() {
+    const touches = [...state.touchpadGesture.touches.values()];
+    if (touches.length === 0) return { x: 0, y: 0 };
+    let x = 0;
+    let y = 0;
+    for (const touch of touches) {
+      x += touch.x;
+      y += touch.y;
+    }
+    return { x: x / touches.length, y: y / touches.length };
+  }
+
+  function sendTouchpadWheel(delta) {
+    if (!delta) return;
+    state.pending = null;
+    send(
+      {
+        type: "wheel",
+        x: round4(state.lastPoint.x),
+        y: round4(state.lastPoint.y),
+        delta,
+        horizontal: false,
+      },
+      true
+    );
+  }
+
+  function handleTouchpadDown(event) {
+    if (!state.touchpadMode || event.pointerType !== "touch") return false;
+    event.preventDefault();
+    state.lastPointerType = "touch";
+    const gesture = state.touchpadGesture;
+    gesture.touches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    try {
+      pad.setPointerCapture(event.pointerId);
+    } catch (_) {
+      /* ignore */
+    }
+
+    if (gesture.touches.size === 1) {
+      gesture.maxTouches = 1;
+      gesture.startAt = performance.now();
+      gesture.startX = event.clientX;
+      gesture.startY = event.clientY;
+      gesture.singleMoved = false;
+      gesture.twoStartAt = 0;
+      gesture.twoStartX = 0;
+      gesture.twoStartY = 0;
+      gesture.lastAverageY = 0;
+      gesture.twoMoved = false;
+      gesture.scrolled = false;
+      gesture.scrollAccum = 0;
+      return true;
+    }
+
+    if (gesture.touches.size === 2) {
+      gesture.maxTouches = 2;
+      const average = touchpadAverage();
+      gesture.twoStartAt = performance.now();
+      gesture.twoStartX = average.x;
+      gesture.twoStartY = average.y;
+      gesture.lastAverageY = average.y;
+      gesture.twoMoved = false;
+      gesture.scrolled = false;
+      gesture.scrollAccum = 0;
+      return true;
+    }
+
+    gesture.maxTouches = Math.max(gesture.maxTouches, gesture.touches.size);
+    gesture.twoMoved = true;
+    return true;
+  }
+
+  function handleTouchpadMove(event) {
+    if (!state.touchpadMode || event.pointerType !== "touch") return false;
+    const gesture = state.touchpadGesture;
+    const touch = gesture.touches.get(event.pointerId);
+    if (!touch) return false;
+    event.preventDefault();
+    touch.x = event.clientX;
+    touch.y = event.clientY;
+
+    if (gesture.maxTouches >= 2) {
+      if (gesture.touches.size < 2) return true;
+      const average = touchpadAverage();
+      const deltaY = average.y - gesture.lastAverageY;
+      gesture.lastAverageY = average.y;
+      if (
+        Math.abs(average.y - gesture.twoStartY) > 8 ||
+        Math.abs(average.x - gesture.twoStartX) > 8
+      ) {
+        gesture.twoMoved = true;
+      }
+      if (!gesture.twoMoved || !state.clickSync) return true;
+
+      gesture.scrollAccum += deltaY;
+      const direction = state.touchpadNatural ? 1 : -1;
+      while (Math.abs(gesture.scrollAccum) >= 40) {
+        const steps = Math.trunc(gesture.scrollAccum / 40);
+        gesture.scrollAccum -= steps * 40;
+        sendTouchpadWheel(steps * 120 * direction);
+        gesture.scrolled = true;
+      }
+      return true;
+    }
+
+    if (gesture.touches.size !== 1) return true;
+    const dx = event.clientX - gesture.startX;
+    const dy = event.clientY - gesture.startY;
+    if (!gesture.singleMoved && Math.hypot(dx, dy) < 4) return true;
+
+    gesture.singleMoved = true;
+    const point = pointFromEvent(event);
+    state.lastPoint = point;
+    moveDot(event.clientX, event.clientY);
+    showDot();
+    queueMove(point);
+    return true;
+  }
+
+  function handleTouchpadUp(event) {
+    if (!state.touchpadMode || event.pointerType !== "touch") return false;
+    const gesture = state.touchpadGesture;
+    if (!gesture.touches.has(event.pointerId)) return false;
+    event.preventDefault();
+    gesture.touches.delete(event.pointerId);
+    try {
+      if (pad.hasPointerCapture?.(event.pointerId)) {
+        pad.releasePointerCapture(event.pointerId);
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    if (gesture.touches.size > 0) return true;
+
+    const multi = gesture.maxTouches >= 2;
+    const duration = performance.now() - (multi ? gesture.twoStartAt : gesture.startAt);
+    const moved = multi
+      ? gesture.singleMoved || gesture.twoMoved || gesture.scrolled
+      : gesture.singleMoved;
+    const maxDuration = multi ? 320 : 300;
+    if (state.clickSync && !moved && duration <= maxDuration) {
+      if (multi) {
+        sendButton(state.lastPoint, 2, "down");
+        sendButton(state.lastPoint, 2, "up");
+        flashRightClick();
+      } else {
+        sendButton(state.lastPoint, 0, "down");
+        sendButton(state.lastPoint, 0, "up");
+      }
+    }
+    resetTouchpadGesture();
+    return true;
+  }
+
+  function handleTouchpadCancel(event) {
+    if (!state.touchpadMode || event.pointerType !== "touch") return false;
+    resetTouchpadGesture();
+    return true;
+  }
+
   function onPointerMove(event) {
     if (!state.connected) return;
+    if (state.touchpadMode && event.pointerType === "touch") {
+      handleTouchpadMove(event);
+      return;
+    }
     state.lastPointerType = event.pointerType || "mouse";
     const point = pointFromEvent(event);
     state.lastPoint = point;
@@ -951,6 +1189,10 @@
 
   function onPointerDown(event) {
     if (!state.connected) return;
+    if (state.touchpadMode && event.pointerType === "touch") {
+      handleTouchpadDown(event);
+      return;
+    }
     if (event.pointerType === "mouse" && isSideButton(event.button)) {
       beginSideButton(event);
       return;
@@ -1045,6 +1287,10 @@
 
   function onPointerUp(event) {
     if (!state.connected) return;
+    if (state.touchpadMode && event.pointerType === "touch") {
+      handleTouchpadUp(event);
+      return;
+    }
     if (isSideButton(event.button)) {
       event.preventDefault();
       endSideButton(event);
@@ -1056,6 +1302,10 @@
   }
 
   function onPointerCancel(event) {
+    if (state.touchpadMode && event.pointerType === "touch") {
+      handleTouchpadCancel(event);
+      return;
+    }
     releaseAllSideButtons();
     if (!state.activePointers.has(event.pointerId)) return;
     releasePointer(event, "up");
@@ -1172,6 +1422,14 @@
     event.preventDefault();
     fireSideButton(4);
   });
+  touchpadBtn.addEventListener("click", (event) => {
+    event.preventDefault();
+    toggleTouchpadMode();
+  });
+  wheelDirBtn.addEventListener("click", (event) => {
+    event.preventDefault();
+    toggleWheelDirection();
+  });
   reconnectNowBtn.addEventListener("click", retryReconnectNow);
   reconnectCancelBtn.addEventListener("click", cancelAutoReconnect);
 
@@ -1209,6 +1467,10 @@
   pad.addEventListener("mousedown", onMouseDown);
   pad.addEventListener("mouseup", onMouseUp);
   pad.addEventListener("lostpointercapture", (event) => {
+    if (state.touchpadMode && state.touchpadGesture.touches.has(event.pointerId)) {
+      resetTouchpadGesture();
+      return;
+    }
     if (state.activePointers.has(event.pointerId)) {
       releasePointer(event, "up");
     }
@@ -1259,6 +1521,7 @@
   });
 
   updateClickToggle();
+  updateTouchpadUi();
   updateFullscreenButton();
   syncConsoleLayout();
   renderMouseMonitor();
