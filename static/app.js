@@ -51,7 +51,7 @@
   const touchpadDirectionKey = "openmouth.touchpadNatural";
   const touchpadSpeedKey = "openmouth.touchpadSpeed";
   const TOUCHPAD_SPEEDS = [3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8];
-  const DEFAULT_TOUCHPAD_SPEED = 5;
+  const DEFAULT_TOUCHPAD_SPEED = 7;
 
   function readTouchpadSpeed() {
     try {
