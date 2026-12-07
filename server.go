@@ -134,6 +134,8 @@ type clientMessage struct {
 	Type             string          `json:"type"`
 	X                *float64        `json:"x"`
 	Y                *float64        `json:"y"`
+	Dx               *int            `json:"dx"`
+	Dy               *int            `json:"dy"`
 	Button           *int            `json:"button"`
 	Action           string          `json:"action"`
 	Code             string          `json:"code"`
@@ -257,6 +259,16 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 		}
 		s.input.Send(inputEvent{kind: inputMove, x: x, y: y})
 		return nil
+	case "move_rel":
+		if msg.Dx == nil || msg.Dy == nil {
+			return s.sendError(conn, "invalid relative movement")
+		}
+		dx := max(-500, min(500, *msg.Dx))
+		dy := max(-500, min(500, *msg.Dy))
+		if dx != 0 || dy != 0 {
+			s.input.Send(inputEvent{kind: inputRelative, dx: dx, dy: dy})
+		}
+		return nil
 	case "button":
 		if msg.Button == nil || *msg.Button < 0 || *msg.Button > 4 {
 			return s.sendError(conn, "invalid button")
@@ -266,11 +278,19 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 		}
 		button := *msg.Button
 		down := msg.Action == "down"
-		x, y, hasPoint := coordinates(msg)
-		if !hasPoint && down {
+		hasCoordinates := msg.X != nil || msg.Y != nil
+		x, y, pointOK := coordinates(msg)
+		if hasCoordinates && !pointOK {
 			return s.sendError(conn, "invalid coordinates")
 		}
-		ev := inputEvent{kind: inputButton, button: button, down: down, x: x, y: y, hasPoint: hasPoint}
+		ev := inputEvent{
+			kind:     inputButton,
+			button:   button,
+			down:     down,
+			x:        x,
+			y:        y,
+			hasPoint: hasCoordinates && pointOK,
+		}
 		if s.input.Send(ev) {
 			if down {
 				pressed[button] = true
@@ -280,8 +300,9 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 		}
 		return nil
 	case "wheel":
-		x, y, ok := coordinates(msg)
-		if !ok {
+		hasCoordinates := msg.X != nil || msg.Y != nil
+		x, y, pointOK := coordinates(msg)
+		if hasCoordinates && !pointOK {
 			return s.sendError(conn, "invalid coordinates")
 		}
 		delta := max(-1200, min(1200, msg.Delta))
@@ -290,7 +311,7 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 				kind:       inputWheel,
 				x:          x,
 				y:          y,
-				hasPoint:   true,
+				hasPoint:   hasCoordinates && pointOK,
 				delta:      delta,
 				horizontal: msg.Horizontal,
 			})
@@ -409,7 +430,7 @@ func (s *bridgeServer) rejectBusy(w http.ResponseWriter, r *http.Request) {
 
 func isInputMessage(messageType string) bool {
 	switch messageType {
-	case "move", "button", "wheel", "key":
+	case "move", "move_rel", "button", "wheel", "key":
 		return true
 	default:
 		return false

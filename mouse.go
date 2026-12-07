@@ -31,6 +31,7 @@ type inputController interface {
 	Info() hostInfo
 	Bounds() screenBounds
 	MoveNormalized(nx, ny float64) (int, int)
+	MoveRelative(dx, dy int) bool
 	Button(button int, down bool) bool
 	Wheel(delta int, horizontal bool) bool
 	Key(code string, down, repeat bool) bool

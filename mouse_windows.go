@@ -281,13 +281,37 @@ func (m *windowsMouse) Wheel(delta int, horizontal bool) bool {
 	return err == nil
 }
 
+func (m *windowsMouse) MoveRelative(dx, dy int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var current winPoint
+	if r, _, err := procGetCursorPos.Call(uintptr(unsafe.Pointer(&current))); r == 0 {
+		m.setInjectionResult(win32Error("GetCursorPos", err))
+		return false
+	}
+	r, _, err := procSetCursorPos.Call(
+		uintptr(current.X+int32(dx)),
+		uintptr(current.Y+int32(dy)),
+	)
+	var moveErr error
+	if r == 0 {
+		moveErr = win32Error("SetCursorPos", err)
+	}
+	m.setInjectionResult(moveErr)
+	return moveErr == nil
+}
+
 func (m *windowsMouse) sendInput(flags uint32, data uint32) error {
+	return m.sendMouseInput(winMouseInput{
+		MouseData: data,
+		Flags:     flags,
+	})
+}
+
+func (m *windowsMouse) sendMouseInput(mi winMouseInput) error {
 	in := winInput{
 		Type: inputMouse,
-		Mi: winMouseInput{
-			MouseData: data,
-			Flags:     flags,
-		},
+		Mi:   mi,
 	}
 	r, _, err := procSendInput.Call(
 		1,

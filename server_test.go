@@ -20,13 +20,14 @@ type fakeKeyEvent struct {
 }
 
 type fakeMouse struct {
-	mu      sync.Mutex
-	bounds  screenBounds
-	input   inputStatus
-	moves   [][2]float64
-	buttons [][2]int
-	wheels  [][2]int
-	keys    []fakeKeyEvent
+	mu       sync.Mutex
+	bounds   screenBounds
+	input    inputStatus
+	moves    [][2]float64
+	relMoves [][2]int
+	buttons  [][2]int
+	wheels   [][2]int
+	keys     []fakeKeyEvent
 }
 
 func newFakeMouse() *fakeMouse {
@@ -53,6 +54,13 @@ func (f *fakeMouse) MoveNormalized(nx, ny float64) (int, int) {
 	f.moves = append(f.moves, [2]float64{nx, ny})
 	f.mu.Unlock()
 	return mapNormalized(nx, ny, f.bounds)
+}
+
+func (f *fakeMouse) MoveRelative(dx, dy int) bool {
+	f.mu.Lock()
+	f.relMoves = append(f.relMoves, [2]int{dx, dy})
+	f.mu.Unlock()
+	return true
 }
 
 func (f *fakeMouse) Button(button int, down bool) bool {
@@ -92,6 +100,12 @@ func (f *fakeMouse) snapshotKeys() []fakeKeyEvent {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]fakeKeyEvent(nil), f.keys...)
+}
+
+func (f *fakeMouse) snapshotRelative() [][2]int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([][2]int(nil), f.relMoves...)
 }
 
 func (f *fakeMouse) snapshot() (moves [][2]float64, buttons [][2]int, wheels [][2]int) {
@@ -200,6 +214,40 @@ func TestStaticAndInfo(t *testing.T) {
 	health, _ := io.ReadAll(resp.Body)
 	if strings.TrimSpace(string(health)) != "ok" {
 		t.Fatalf("health = %q", health)
+	}
+}
+
+func TestRelativeMouseAndCursorlessInput(t *testing.T) {
+	mouse, _, ts := newTestServer(t)
+	conn := dialWS(t, ts, ts.URL)
+	defer conn.Close()
+	_ = readWSJSON(t, conn)
+
+	if err := conn.WriteJSON(map[string]any{"type": "move_rel", "dx": 12, "dy": -7}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteJSON(map[string]any{"type": "button", "button": 0, "action": "down"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteJSON(map[string]any{"type": "button", "button": 0, "action": "up"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteJSON(map[string]any{"type": "wheel", "delta": -120}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "relative input", func() bool {
+		_, buttons, wheels := mouse.snapshot()
+		return len(mouse.snapshotRelative()) == 1 && len(buttons) == 2 && len(wheels) == 1
+	})
+	if got := mouse.snapshotRelative()[0]; got != [2]int{12, -7} {
+		t.Fatalf("relative move = %v", got)
+	}
+	_, buttons, wheels := mouse.snapshot()
+	if buttons[0] != [2]int{0, 1} || buttons[1] != [2]int{0, 0} {
+		t.Fatalf("button events = %v", buttons)
+	}
+	if wheels[0] != [2]int{-120, 0} {
+		t.Fatalf("wheel events = %v", wheels)
 	}
 }
 

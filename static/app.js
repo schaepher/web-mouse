@@ -38,6 +38,7 @@
   const storageKey = "openmouth.clickSync";
   const touchpadStorageKey = "openmouth.touchpad";
   const touchpadDirectionKey = "openmouth.touchpadNatural";
+  const TOUCHPAD_SENSITIVITY = 1.8;
 
   const state = {
     ws: null,
@@ -48,6 +49,7 @@
     connectError: "",
     pending: null,
     raf: 0,
+    relative: { dx: 0, dy: 0, raf: 0 },
     rect: pad.getBoundingClientRect(),
     lastPoint: { x: 0.5, y: 0.5 },
     lastPointerType: "mouse",
@@ -68,6 +70,8 @@
       startX: 0,
       startY: 0,
       singleMoved: false,
+      moveDx: 0,
+      moveDy: 0,
       twoStartAt: 0,
       twoStartX: 0,
       twoStartY: 0,
@@ -252,6 +256,29 @@
     send({ type: "move", x: round4(point.x), y: round4(point.y) });
   }
 
+  function flushRelative() {
+    state.relative.raf = 0;
+    const dx = Math.trunc(state.relative.dx);
+    const dy = Math.trunc(state.relative.dy);
+    state.relative.dx -= dx;
+    state.relative.dy -= dy;
+    if (!state.connected || (dx === 0 && dy === 0)) return;
+    send({ type: "move_rel", dx, dy }, true);
+  }
+
+  function queueRelative(dx, dy) {
+    if (!state.connected) return;
+    state.relative.dx += dx * TOUCHPAD_SENSITIVITY;
+    state.relative.dy += dy * TOUCHPAD_SENSITIVITY;
+    if (state.relative.raf) return;
+    state.relative.raf = requestAnimationFrame(flushRelative);
+  }
+
+  function sendButtonAtCursor(button, action) {
+    state.pending = null;
+    send({ type: "button", button, action }, true);
+  }
+
   function sendButton(point, button, action) {
     state.pending = null;
     send(
@@ -348,9 +375,8 @@
 
   function fireSideButton(button) {
     if (!state.connected) return;
-    const point = { x: state.lastPoint.x, y: state.lastPoint.y };
-    sendButton(point, button, "down");
-    sendButton(point, button, "up");
+    sendButtonAtCursor(button, "down");
+    sendButtonAtCursor(button, "up");
     addMouseEvent(`send ${button === 3 ? "X1" : "X2"}`, { side: true, send: true });
     flashSideButton(button);
   }
@@ -604,6 +630,12 @@
       cancelAnimationFrame(state.raf);
       state.raf = 0;
     }
+    if (state.relative.raf) {
+      cancelAnimationFrame(state.relative.raf);
+      state.relative.raf = 0;
+    }
+    state.relative.dx = 0;
+    state.relative.dy = 0;
     state.activePointers.clear();
     resetTouchpadGesture();
     releaseAllSideButtons();
@@ -1003,6 +1035,8 @@
     gesture.startX = 0;
     gesture.startY = 0;
     gesture.singleMoved = false;
+    gesture.moveDx = 0;
+    gesture.moveDy = 0;
     gesture.twoStartAt = 0;
     gesture.twoStartX = 0;
     gesture.twoStartY = 0;
@@ -1030,8 +1064,6 @@
     send(
       {
         type: "wheel",
-        x: round4(state.lastPoint.x),
-        y: round4(state.lastPoint.y),
         delta,
         horizontal: false,
       },
@@ -1057,6 +1089,8 @@
       gesture.startX = event.clientX;
       gesture.startY = event.clientY;
       gesture.singleMoved = false;
+      gesture.moveDx = 0;
+      gesture.moveDy = 0;
       gesture.twoStartAt = 0;
       gesture.twoStartX = 0;
       gesture.twoStartY = 0;
@@ -1091,6 +1125,8 @@
     const touch = gesture.touches.get(event.pointerId);
     if (!touch) return false;
     event.preventDefault();
+    const dx = event.clientX - touch.x;
+    const dy = event.clientY - touch.y;
     touch.x = event.clientX;
     touch.y = event.clientY;
 
@@ -1119,16 +1155,26 @@
     }
 
     if (gesture.touches.size !== 1) return true;
-    const dx = event.clientX - gesture.startX;
-    const dy = event.clientY - gesture.startY;
-    if (!gesture.singleMoved && Math.hypot(dx, dy) < 4) return true;
+    const totalX = event.clientX - gesture.startX;
+    const totalY = event.clientY - gesture.startY;
+    if (!gesture.singleMoved && Math.hypot(totalX, totalY) < 4) {
+      gesture.moveDx += dx;
+      gesture.moveDy += dy;
+      return true;
+    }
 
-    gesture.singleMoved = true;
-    const point = pointFromEvent(event);
-    state.lastPoint = point;
+    if (!gesture.singleMoved) {
+      gesture.singleMoved = true;
+      gesture.moveDx += dx;
+      gesture.moveDy += dy;
+      queueRelative(gesture.moveDx, gesture.moveDy);
+      gesture.moveDx = 0;
+      gesture.moveDy = 0;
+    } else {
+      queueRelative(dx, dy);
+    }
     moveDot(event.clientX, event.clientY);
     showDot();
-    queueMove(point);
     return true;
   }
 
@@ -1155,12 +1201,12 @@
     const maxDuration = multi ? 320 : 300;
     if (state.clickSync && !moved && duration <= maxDuration) {
       if (multi) {
-        sendButton(state.lastPoint, 2, "down");
-        sendButton(state.lastPoint, 2, "up");
+        sendButtonAtCursor(2, "down");
+        sendButtonAtCursor(2, "up");
         flashRightClick();
       } else {
-        sendButton(state.lastPoint, 0, "down");
-        sendButton(state.lastPoint, 0, "up");
+        sendButtonAtCursor(0, "down");
+        sendButtonAtCursor(0, "up");
       }
     }
     resetTouchpadGesture();
@@ -1252,13 +1298,18 @@
 
   function fireRightClick(point = state.lastPoint) {
     if (!state.connected) return false;
-    const target = {
-      x: clamp(point.x, 0, 1),
-      y: clamp(point.y, 0, 1),
-    };
-    state.pending = null;
-    sendButton(target, 2, "down");
-    sendButton(target, 2, "up");
+    if (state.touchpadMode) {
+      sendButtonAtCursor(2, "down");
+      sendButtonAtCursor(2, "up");
+    } else {
+      const target = {
+        x: clamp(point.x, 0, 1),
+        y: clamp(point.y, 0, 1),
+      };
+      state.pending = null;
+      sendButton(target, 2, "down");
+      sendButton(target, 2, "up");
+    }
     state.lastRightButtonAt = performance.now();
     flashRightClick();
     return true;

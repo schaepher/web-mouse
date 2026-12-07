@@ -9,6 +9,7 @@ type inputEventKind uint8
 
 const (
 	inputMove inputEventKind = iota
+	inputRelative
 	inputButton
 	inputWheel
 	inputKey
@@ -17,6 +18,7 @@ const (
 type inputEvent struct {
 	kind       inputEventKind
 	x, y       float64
+	dx, dy     int
 	hasPoint   bool
 	button     int
 	down       bool
@@ -131,6 +133,8 @@ func (d *inputDispatcher) apply(ev inputEvent) {
 	switch ev.kind {
 	case inputMove:
 		d.input.MoveNormalized(ev.x, ev.y)
+	case inputRelative:
+		d.input.MoveRelative(ev.dx, ev.dy)
 	case inputButton:
 		if ev.hasPoint {
 			d.input.MoveNormalized(ev.x, ev.y)
