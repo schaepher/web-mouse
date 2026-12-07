@@ -119,10 +119,14 @@
       twoStartAt: 0,
       twoStartX: 0,
       twoStartY: 0,
+      lastAverageX: 0,
       lastAverageY: 0,
+      scrollAxis: null,
       twoMoved: false,
       scrolled: false,
       scrollAccum: 0,
+      dragging: false,
+      longPressTimer: 0,
     },
     clickSync: readBool(storageKey, true),
     heartbeat: 0,
@@ -1404,8 +1408,34 @@
     );
   }
 
+  function clearTouchpadLongPress(gesture) {
+    if (gesture.longPressTimer) {
+      window.clearTimeout(gesture.longPressTimer);
+      gesture.longPressTimer = 0;
+    }
+  }
+
+  function cancelTouchpadDrag(gesture) {
+    clearTouchpadLongPress(gesture);
+    if (!gesture.dragging) return;
+    gesture.dragging = false;
+    if (state.connected) sendButtonAtCursor(0, "up");
+  }
+
+  function armTouchpadLongPress(gesture) {
+    clearTouchpadLongPress(gesture);
+    gesture.longPressTimer = window.setTimeout(() => {
+      gesture.longPressTimer = 0;
+      if (!state.connected || !state.touchpadMode || !state.clickSync) return;
+      if (gesture.touches.size !== 1 || gesture.singleMoved || gesture.dragging) return;
+      gesture.dragging = true;
+      sendButtonAtCursor(0, "down");
+    }, 500);
+  }
+
   function resetTouchpadGesture() {
     const gesture = state.touchpadGesture;
+    cancelTouchpadDrag(gesture);
     for (const pointerId of gesture.touches.keys()) {
       try {
         if (pad.hasPointerCapture?.(pointerId)) {
@@ -1426,10 +1456,14 @@
     gesture.twoStartAt = 0;
     gesture.twoStartX = 0;
     gesture.twoStartY = 0;
+    gesture.lastAverageX = 0;
     gesture.lastAverageY = 0;
+    gesture.scrollAxis = null;
     gesture.twoMoved = false;
     gesture.scrolled = false;
     gesture.scrollAccum = 0;
+    gesture.dragging = false;
+    gesture.longPressTimer = 0;
     gesture.threeStartAt = 0;
     gesture.threeStartX = 0;
     gesture.threeStartY = 0;
@@ -1454,14 +1488,14 @@
     return { x: x / touches.length, y: y / touches.length };
   }
 
-  function sendTouchpadWheel(delta) {
+  function sendTouchpadWheel(delta, horizontal = false) {
     if (!delta) return;
     state.pending = null;
     send(
       {
         type: "wheel",
         delta,
-        horizontal: false,
+        horizontal,
       },
       true
     );
@@ -1504,16 +1538,20 @@
       gesture.fourStartY = 0;
       gesture.fourArmed = false;
       gesture.fourMoved = false;
+      armTouchpadLongPress(gesture);
       return true;
     }
 
     if (gesture.touches.size === 2) {
+      cancelTouchpadDrag(gesture);
       gesture.maxTouches = 2;
       const average = touchpadAverage();
       gesture.twoStartAt = performance.now();
       gesture.twoStartX = average.x;
       gesture.twoStartY = average.y;
+      gesture.lastAverageX = average.x;
       gesture.lastAverageY = average.y;
+      gesture.scrollAxis = null;
       gesture.twoMoved = false;
       gesture.scrolled = false;
       gesture.scrollAccum = 0;
@@ -1557,6 +1595,13 @@
     touch.x = event.clientX;
     touch.y = event.clientY;
 
+    if (gesture.dragging) {
+      queueRelative(dx, dy);
+      moveDot(event.clientX, event.clientY);
+      showDot();
+      return true;
+    }
+
     if (gesture.maxTouches >= 4) {
       const average = touchpadAverage();
       if (
@@ -1582,22 +1627,34 @@
     if (gesture.maxTouches >= 2) {
       if (gesture.touches.size < 2) return true;
       const average = touchpadAverage();
+      const deltaX = average.x - gesture.lastAverageX;
       const deltaY = average.y - gesture.lastAverageY;
+      gesture.lastAverageX = average.x;
       gesture.lastAverageY = average.y;
-      if (
-        Math.abs(average.y - gesture.twoStartY) > 8 ||
-        Math.abs(average.x - gesture.twoStartX) > 8
-      ) {
-        gesture.twoMoved = true;
+      const totalX = average.x - gesture.twoStartX;
+      const totalY = average.y - gesture.twoStartY;
+      if (Math.abs(totalX) > 8 || Math.abs(totalY) > 8) {
+        if (!gesture.twoMoved) {
+          gesture.twoMoved = true;
+          gesture.scrollAxis = Math.abs(totalX) >= Math.abs(totalY) ? "x" : "y";
+        }
       }
       if (!gesture.twoMoved || !state.clickSync) return true;
 
-      gesture.scrollAccum += deltaY;
-      const direction = state.touchpadNatural ? 1 : -1;
+      const delta = gesture.scrollAxis === "x" ? deltaX : deltaY;
+      gesture.scrollAccum += delta;
+      const direction =
+        gesture.scrollAxis === "x"
+          ? state.touchpadNatural
+            ? -1
+            : 1
+          : state.touchpadNatural
+            ? 1
+            : -1;
       while (Math.abs(gesture.scrollAccum) >= 40) {
         const steps = Math.trunc(gesture.scrollAccum / 40);
         gesture.scrollAccum -= steps * 40;
-        sendTouchpadWheel(steps * 120 * direction);
+        sendTouchpadWheel(steps * 120 * direction, gesture.scrollAxis === "x");
         gesture.scrolled = true;
       }
       return true;
@@ -1613,6 +1670,7 @@
     }
 
     if (!gesture.singleMoved) {
+      clearTouchpadLongPress(gesture);
       gesture.singleMoved = true;
       gesture.moveDx += dx;
       gesture.moveDy += dy;
@@ -1641,6 +1699,14 @@
       /* ignore */
     }
     if (gesture.touches.size > 0) return true;
+    clearTouchpadLongPress(gesture);
+
+    if (gesture.dragging) {
+      sendButtonAtCursor(0, "up");
+      gesture.dragging = false;
+      resetTouchpadGesture();
+      return true;
+    }
 
     if (gesture.maxTouches >= 4) {
       const fourTap =

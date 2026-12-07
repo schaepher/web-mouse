@@ -2,5 +2,5 @@ package main
 
 const (
 	appName    = "OpenMouth"
-	appVersion = "0.17.0"
+	appVersion = "0.18.0"
 )
