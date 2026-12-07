@@ -163,6 +163,13 @@
                 </button>
               </div>
             </div>
+            <div class="config-row">
+              <div class="config-copy">
+                <span>屏幕键盘</span>
+                <small>四指同时短按也可开关（触控板模式）</small>
+              </div>
+              <button class="hud-btn" id="oskBtn" type="button" aria-pressed="false">显示键盘</button>
+            </div>
           </section>
 
           <section class="config-section">
@@ -219,6 +226,15 @@
           </section>
         </div>
       </div>
+    </section>
+
+    <section class="osk" id="osk" hidden aria-label="屏幕键盘">
+      <div class="osk-head">
+        <div class="osk-title">屏幕键盘</div>
+        <div class="osk-hint">四指短按开关</div>
+        <button class="osk-close" id="oskCloseBtn" type="button">收起</button>
+      </div>
+      <div class="osk-keys" id="oskKeys"></div>
     </section>
 
     <section class="reconnect-layer" id="reconnectLayer" hidden>

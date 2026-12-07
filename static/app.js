@@ -28,6 +28,10 @@
   const configBtn = $("configBtn");
   const configCloseBtn = $("configCloseBtn");
   const touchpadOptionsRow = $("touchpadOptionsRow");
+  const osk = $("osk");
+  const oskKeys = $("oskKeys");
+  const oskCloseBtn = $("oskCloseBtn");
+  const oskBtn = $("oskBtn");
   const backButton = $("backButton");
   const forwardButton = $("forwardButton");
   const touchpadBtn = $("touchpadBtn");
@@ -83,6 +87,7 @@
     touchpadMode: readBool(touchpadStorageKey, false),
     touchpadNatural: readBool(touchpadDirectionKey, true),
     touchpadSpeed: readTouchpadSpeed(),
+    oskShift: false,
     touchpadGesture: {
       touches: new Map(),
       maxTouches: 0,
@@ -92,6 +97,11 @@
       singleMoved: false,
       moveDx: 0,
       moveDy: 0,
+      fourStartAt: 0,
+      fourStartX: 0,
+      fourStartY: 0,
+      fourArmed: false,
+      fourMoved: false,
       twoStartAt: 0,
       twoStartX: 0,
       twoStartY: 0,
@@ -230,8 +240,10 @@
   }
 
   function syncConsoleLayout() {
-    const height = hud.hidden ? 0 : Math.ceil(hud.getBoundingClientRect().height);
-    document.documentElement.style.setProperty("--console-top", `${height}px`);
+    const top = hud.hidden ? 0 : Math.ceil(hud.getBoundingClientRect().height);
+    const bottom = osk.hidden ? 0 : Math.ceil(osk.getBoundingClientRect().height);
+    document.documentElement.style.setProperty("--console-top", `${top}px`);
+    document.documentElement.style.setProperty("--console-bottom", `${bottom}px`);
     refreshRect();
   }
 
@@ -599,6 +611,7 @@
   }
 
   function showConnectLayer() {
+    if (!osk.hidden) setOskOpen(false);
     closeConfig({ restoreFocus: false });
     connectLayer.classList.remove("is-hidden");
     hud.hidden = true;
@@ -993,6 +1006,128 @@
     }
   }
 
+  const OSK_SHIFT_DIGITS = "!@#$%^&*()";
+
+  function updateOskLabels() {
+    for (const button of oskKeys.querySelectorAll(".osk-key")) {
+      if (button.dataset.shiftLabel) {
+        button.textContent = state.oskShift
+          ? button.dataset.shiftLabel
+          : button.dataset.label;
+      }
+      if (button.dataset.modifier === "shift") {
+        button.classList.toggle("is-active", state.oskShift);
+      }
+    }
+  }
+
+  function updateOskToggle() {
+    const open = !osk.hidden;
+    oskBtn.textContent = open ? "收起键盘" : "显示键盘";
+    oskBtn.setAttribute("aria-pressed", open ? "true" : "false");
+  }
+
+  function sendOskKey(code, action) {
+    send({ type: "key", action, code, repeat: false }, true);
+  }
+
+  function onOskKeyClick(event) {
+    const button = event.target.closest(".osk-key");
+    if (!button) return;
+    event.preventDefault();
+    if (button.dataset.modifier === "shift") {
+      state.oskShift = !state.oskShift;
+      updateOskLabels();
+      return;
+    }
+    if (!state.connected) return;
+
+    const code = button.dataset.code;
+    if (!code) return;
+    const shifted = state.oskShift && Boolean(button.dataset.shiftLabel);
+    if (shifted) sendOskKey("ShiftLeft", "down");
+    sendOskKey(code, "down");
+    sendOskKey(code, "up");
+    if (shifted) sendOskKey("ShiftLeft", "up");
+    state.oskShift = false;
+    updateOskLabels();
+  }
+
+  function buildOnScreenKeyboard() {
+    const addRow = (keys) => {
+      const row = document.createElement("div");
+      row.className = "osk-row";
+      for (const key of keys) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "osk-key";
+        if (key.className) button.className += ` ${key.className}`;
+        button.dataset.code = key.code;
+        button.dataset.label = key.label;
+        if (key.shift) button.dataset.shiftLabel = key.shift;
+        if (key.modifier) button.dataset.modifier = key.modifier;
+        button.setAttribute("aria-label", key.shift ? `${key.label} / ${key.shift}` : key.label);
+        button.textContent = key.label;
+        row.appendChild(button);
+      }
+      oskKeys.appendChild(row);
+    };
+
+    const digits = "1234567890".split("").map((digit, index) => ({
+      code: `Digit${digit}`,
+      label: digit,
+      shift: OSK_SHIFT_DIGITS[index],
+    }));
+    const letterRow = (letters) =>
+      letters.split("").map((letter) => ({
+        code: `Key${letter.toUpperCase()}`,
+        label: letter,
+        shift: letter.toUpperCase(),
+      }));
+
+    addRow(digits);
+    addRow(letterRow("qwertyuiop"));
+    addRow(letterRow("asdfghjkl"));
+    addRow([
+      { code: "ShiftLeft", label: "Shift", modifier: "shift", className: "is-modifier" },
+      ...letterRow("zxcvbnm"),
+      { code: "Backspace", label: "⌫", className: "is-command" },
+    ]);
+    addRow([
+      { code: "Tab", label: "Tab", className: "is-command" },
+      { code: "Escape", label: "Esc", className: "is-command" },
+      { code: "Space", label: "空格", className: "is-space" },
+      { code: "Enter", label: "Enter", className: "is-command" },
+    ]);
+  }
+
+  function setOskOpen(open) {
+    if (open === !osk.hidden) return;
+    if (open && !state.connected) return;
+    if (open) {
+      closeConfig({ restoreFocus: false });
+      osk.hidden = false;
+      document.body.classList.add("osk-open");
+      state.oskShift = false;
+      updateOskLabels();
+    } else {
+      osk.hidden = true;
+      document.body.classList.remove("osk-open");
+      state.oskShift = false;
+      updateOskLabels();
+      if (state.connected) {
+        if (state.keyboardActive) focusKeyboardSink();
+        else configBtn.focus({ preventScroll: true });
+      }
+    }
+    updateOskToggle();
+    syncConsoleLayout();
+  }
+
+  function toggleOnScreenKeyboard() {
+    setOskOpen(osk.hidden);
+  }
+
   function toggleTouchpadMode() {
     if (!state.connected) return;
     state.touchpadMode = !state.touchpadMode;
@@ -1123,6 +1258,11 @@
     gesture.twoMoved = false;
     gesture.scrolled = false;
     gesture.scrollAccum = 0;
+    gesture.fourStartAt = 0;
+    gesture.fourStartX = 0;
+    gesture.fourStartY = 0;
+    gesture.fourArmed = false;
+    gesture.fourMoved = false;
   }
 
   function touchpadAverage() {
@@ -1177,6 +1317,11 @@
       gesture.twoMoved = false;
       gesture.scrolled = false;
       gesture.scrollAccum = 0;
+      gesture.fourStartAt = 0;
+      gesture.fourStartX = 0;
+      gesture.fourStartY = 0;
+      gesture.fourArmed = false;
+      gesture.fourMoved = false;
       return true;
     }
 
@@ -1195,6 +1340,18 @@
 
     gesture.maxTouches = Math.max(gesture.maxTouches, gesture.touches.size);
     gesture.twoMoved = true;
+    if (gesture.touches.size === 4) {
+      const average = touchpadAverage();
+      const now = performance.now();
+      gesture.fourStartAt = now;
+      gesture.fourStartX = average.x;
+      gesture.fourStartY = average.y;
+      gesture.fourArmed = !gesture.singleMoved && now - gesture.startAt <= 400;
+      gesture.fourMoved = false;
+    } else if (gesture.touches.size > 4) {
+      gesture.fourArmed = false;
+      gesture.fourMoved = true;
+    }
     return true;
   }
 
@@ -1208,6 +1365,17 @@
     const dy = event.clientY - touch.y;
     touch.x = event.clientX;
     touch.y = event.clientY;
+
+    if (gesture.maxTouches >= 4) {
+      const average = touchpadAverage();
+      if (
+        Math.abs(average.x - gesture.fourStartX) > 8 ||
+        Math.abs(average.y - gesture.fourStartY) > 8
+      ) {
+        gesture.fourMoved = true;
+      }
+      return true;
+    }
 
     if (gesture.maxTouches >= 2) {
       if (gesture.touches.size < 2) return true;
@@ -1271,6 +1439,16 @@
       /* ignore */
     }
     if (gesture.touches.size > 0) return true;
+
+    if (gesture.maxTouches >= 4) {
+      const fourTap =
+        gesture.fourArmed &&
+        !gesture.fourMoved &&
+        performance.now() - gesture.fourStartAt <= 350;
+      if (fourTap) toggleOnScreenKeyboard();
+      resetTouchpadGesture();
+      return true;
+    }
 
     const multi = gesture.maxTouches >= 2;
     const duration = performance.now() - (multi ? gesture.twoStartAt : gesture.startAt);
@@ -1543,6 +1721,15 @@
   configLayer.addEventListener("pointerdown", (event) => {
     if (event.target === configLayer) closeConfig();
   });
+  oskBtn.addEventListener("click", (event) => {
+    event.preventDefault();
+    setOskOpen(osk.hidden);
+  });
+  oskCloseBtn.addEventListener("click", (event) => {
+    event.preventDefault();
+    setOskOpen(false);
+  });
+  oskKeys.addEventListener("click", onOskKeyClick);
   clickToggle.addEventListener("click", toggleClickSync);
   fsBtn.addEventListener("click", toggleFullscreen);
   keyboardBtn.addEventListener("click", (event) => {
@@ -1629,7 +1816,9 @@
 
   window.addEventListener("resize", onViewportChange);
   if (window.ResizeObserver) {
-    new ResizeObserver(syncConsoleLayout).observe(hud);
+    const resizeObserver = new ResizeObserver(syncConsoleLayout);
+    resizeObserver.observe(hud);
+    resizeObserver.observe(osk);
   }
   window.addEventListener("orientationchange", () => {
     window.setTimeout(onViewportChange, 250);
@@ -1668,6 +1857,9 @@
   updateClickToggle();
   updateTouchpadUi();
   updateFullscreenButton();
+  buildOnScreenKeyboard();
+  updateOskLabels();
+  updateOskToggle();
   syncConsoleLayout();
   renderMouseMonitor();
   loadInfo();
