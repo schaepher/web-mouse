@@ -89,6 +89,14 @@
     touchpadSpeed: readTouchpadSpeed(),
     oskMods: new Set(),
     oskCaps: false,
+    oskTouches: new Map(),
+    oskTouchStartAt: 0,
+    oskTouchMax: 0,
+    oskFourStartAt: 0,
+    oskFourArmed: false,
+    oskFourMoved: false,
+    oskSuppressClicks: false,
+    oskSuppressTimer: 0,
     touchpadGesture: {
       touches: new Map(),
       maxTouches: 0,
@@ -1056,6 +1064,7 @@
     const button = event.target.closest(".osk-key");
     if (!button) return;
     event.preventDefault();
+    if (state.oskSuppressClicks) return;
     if (button.dataset.modifier === "caps") {
       state.oskCaps = !state.oskCaps;
       updateOskLabels();
@@ -1174,10 +1183,14 @@
       osk.hidden = false;
       document.body.classList.add("osk-open");
       resetOskModifiers();
+      resetOskTouchGesture();
+      state.oskSuppressClicks = false;
+      window.clearTimeout(state.oskSuppressTimer);
     } else {
       osk.hidden = true;
       document.body.classList.remove("osk-open");
       resetOskModifiers();
+      resetOskTouchGesture();
       if (state.connected) {
         if (state.keyboardActive) focusKeyboardSink();
         else configBtn.focus({ preventScroll: true });
@@ -1185,6 +1198,97 @@
     }
     updateOskToggle();
     syncConsoleLayout();
+  }
+
+  function resetOskTouchGesture() {
+    state.oskTouches.clear();
+    state.oskTouchStartAt = 0;
+    state.oskTouchMax = 0;
+    state.oskFourStartAt = 0;
+    state.oskFourArmed = false;
+    state.oskFourMoved = false;
+  }
+
+  function armOskClickSuppression(delay = 500) {
+    state.oskSuppressClicks = true;
+    window.clearTimeout(state.oskSuppressTimer);
+    state.oskSuppressTimer = window.setTimeout(() => {
+      state.oskSuppressClicks = false;
+    }, delay);
+  }
+
+  function onOskTouchStart(event) {
+    if (osk.hidden || event.pointerType !== "touch") return;
+    const now = performance.now();
+    if (state.oskTouches.size === 0) {
+      state.oskTouchStartAt = now;
+      state.oskTouchMax = 0;
+    }
+    state.oskTouches.set(event.pointerId, {
+      startX: event.clientX,
+      startY: event.clientY,
+    });
+    state.oskTouchMax = Math.max(state.oskTouchMax, state.oskTouches.size);
+    if (state.oskTouches.size === 4) {
+      state.oskFourStartAt = now;
+      state.oskFourArmed = now - state.oskTouchStartAt <= 400;
+      state.oskFourMoved = false;
+      state.oskSuppressClicks = true;
+      window.clearTimeout(state.oskSuppressTimer);
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (state.oskTouches.size > 4) {
+      state.oskFourArmed = false;
+      state.oskFourMoved = true;
+      state.oskSuppressClicks = true;
+      window.clearTimeout(state.oskSuppressTimer);
+      event.preventDefault();
+    }
+  }
+
+  function onOskTouchMove(event) {
+    const touch = state.oskTouches.get(event.pointerId);
+    if (!touch) return;
+    if (state.oskTouchMax >= 4) {
+      if (
+        Math.abs(event.clientX - touch.startX) > 8 ||
+        Math.abs(event.clientY - touch.startY) > 8
+      ) {
+        state.oskFourMoved = true;
+      }
+      event.preventDefault();
+    }
+  }
+
+  function onOskTouchEnd(event) {
+    if (!state.oskTouches.has(event.pointerId)) return;
+    state.oskTouches.delete(event.pointerId);
+    if (state.oskTouches.size > 0) return;
+
+    const maxTouches = state.oskTouchMax;
+    const fourTap =
+      maxTouches >= 4 &&
+      state.oskFourArmed &&
+      !state.oskFourMoved &&
+      performance.now() - state.oskFourStartAt <= 350;
+    resetOskTouchGesture();
+    if (maxTouches >= 4) armOskClickSuppression();
+    if (fourTap) setOskOpen(false);
+  }
+
+  function onOskTouchCancel(event) {
+    if (!state.oskTouches.has(event.pointerId)) return;
+    state.oskTouches.delete(event.pointerId);
+    if (state.oskTouches.size > 0) return;
+    const wasMulti = state.oskTouchMax >= 4;
+    resetOskTouchGesture();
+    if (wasMulti) armOskClickSuppression();
+  }
+
+  function onOskClickCapture(event) {
+    if (!state.oskSuppressClicks) return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   function toggleOnScreenKeyboard() {
@@ -1793,6 +1897,11 @@
     setOskOpen(false);
   });
   oskKeys.addEventListener("click", onOskKeyClick);
+  osk.addEventListener("pointerdown", onOskTouchStart, true);
+  osk.addEventListener("pointermove", onOskTouchMove, true);
+  osk.addEventListener("pointerup", onOskTouchEnd, true);
+  osk.addEventListener("pointercancel", onOskTouchCancel, true);
+  osk.addEventListener("click", onOskClickCapture, true);
   clickToggle.addEventListener("click", toggleClickSync);
   fsBtn.addEventListener("click", toggleFullscreen);
   keyboardBtn.addEventListener("click", (event) => {

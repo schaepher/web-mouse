@@ -52,6 +52,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - [ ] 屏幕键盘包含 Windows 11 传统布局：功能键、数字符号、Caps、Ctrl/Alt/Win、方向键
 - [ ] 屏幕键盘 Shift/Ctrl/Alt/Win 组合键和 Caps 大写行为正常
 - [ ] 触控板模式四指短按可开关屏幕键盘，键盘不覆盖鼠标移动区域
+- [ ] 键盘打开时在键盘上四指短按可收起，且不会发送误触按键
 - [ ] 配置页鼠标事件监视器能显示按键/滚轮事件的 `button` 和 `buttons` 值
 - [ ] 意外断连后出现自动重连弹窗，重连成功后键盘捕获自动恢复
 - [ ] 自动重连期间可立即重连或取消，取消后不会继续重试
