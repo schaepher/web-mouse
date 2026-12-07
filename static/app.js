@@ -21,7 +21,13 @@
   const rightClickLabel = rightClickBtn.querySelector("span:last-child");
   const keyboardBtn = $("keyboardBtn");
   const keyboardStatus = $("keyboardStatus");
+  const keyboardStateChip = $("keyboardStateChip");
+  const touchpadStateChip = $("touchpadStateChip");
   const keySink = $("keySink");
+  const configLayer = $("configLayer");
+  const configBtn = $("configBtn");
+  const configCloseBtn = $("configCloseBtn");
+  const touchpadOptionsRow = $("touchpadOptionsRow");
   const backButton = $("backButton");
   const forwardButton = $("forwardButton");
   const touchpadBtn = $("touchpadBtn");
@@ -593,6 +599,7 @@
   }
 
   function showConnectLayer() {
+    closeConfig({ restoreFocus: false });
     connectLayer.classList.remove("is-hidden");
     hud.hidden = true;
     keyboardStatus.hidden = true;
@@ -905,6 +912,7 @@
   }
 
   function disconnect() {
+    closeConfig({ restoreFocus: false });
     state.autoReconnect = false;
     state.keyboardDesired = false;
     stopReconnectTimers();
@@ -951,6 +959,38 @@
       "aria-label",
       `触控板速度 ${state.touchpadSpeed.toFixed(1)} 倍，点击切换`
     );
+    touchpadOptionsRow.hidden = !state.touchpadMode;
+    touchpadStateChip.hidden = !state.touchpadMode;
+    touchpadStateChip.textContent = `触控板 ${state.touchpadSpeed.toFixed(1)}x`;
+  }
+
+  function openConfig() {
+    if (!state.connected) return;
+    configLayer.hidden = false;
+    configBtn.setAttribute("aria-expanded", "true");
+    renderMouseMonitor();
+    configCloseBtn.focus({ preventScroll: true });
+  }
+
+  function closeConfig({ restoreFocus = true } = {}) {
+    if (configLayer.hidden) return;
+    configLayer.hidden = true;
+    configBtn.setAttribute("aria-expanded", "false");
+    if (restoreFocus && state.connected) {
+      if (state.keyboardActive) {
+        focusKeyboardSink();
+      } else {
+        configBtn.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  function onConfigKeyDown(event) {
+    if (!configLayer.hidden && event.code === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeConfig();
+    }
   }
 
   function toggleTouchpadMode() {
@@ -999,6 +1039,8 @@
     keyboardBtn.classList.toggle("is-active", active);
     keyboardBtn.setAttribute("aria-pressed", active ? "true" : "false");
     keyboardStatus.hidden = !active;
+    keyboardStateChip.hidden = !active;
+    keyboardStateChip.textContent = active ? "⌨ 开" : "";
     syncConsoleLayout();
 
     if (active) {
@@ -1477,6 +1519,8 @@
   function updateFullscreenButton() {
     const active = Boolean(document.fullscreenElement);
     fsBtn.querySelector("span").textContent = active ? "⤡" : "⛶";
+    const label = fsBtn.querySelector(".fs-text");
+    if (label) label.textContent = active ? "退出全屏" : "全屏";
     fsBtn.setAttribute("aria-label", active ? "退出全屏" : "进入全屏");
     fsBtn.title = active ? "退出全屏" : "进入全屏";
     refreshRect();
@@ -1491,6 +1535,14 @@
 
   connectBtn.addEventListener("click", () => connect());
   disconnectBtn.addEventListener("click", disconnect);
+  configBtn.addEventListener("click", () => {
+    if (configLayer.hidden) openConfig();
+    else closeConfig();
+  });
+  configCloseBtn.addEventListener("click", () => closeConfig());
+  configLayer.addEventListener("pointerdown", (event) => {
+    if (event.target === configLayer) closeConfig();
+  });
   clickToggle.addEventListener("click", toggleClickSync);
   fsBtn.addEventListener("click", toggleFullscreen);
   keyboardBtn.addEventListener("click", (event) => {
@@ -1525,6 +1577,7 @@
   reconnectNowBtn.addEventListener("click", retryReconnectNow);
   reconnectCancelBtn.addEventListener("click", cancelAutoReconnect);
 
+  window.addEventListener("keydown", onConfigKeyDown, true);
   window.addEventListener("keydown", onKeyboardDown, true);
   window.addEventListener("keyup", onKeyboardUp, true);
   for (const type of [

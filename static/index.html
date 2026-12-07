@@ -97,58 +97,129 @@
           <span class="live-dot" aria-hidden="true"></span>
           <span id="hudText">已连接</span>
         </div>
-        <div class="keyboard-status" id="keyboardStatus" hidden>
-          <span aria-hidden="true">⌨</span> 键盘捕获中
-        </div>
-        <div class="rotate-note" aria-hidden="true"><span>↻</span> 建议横屏</div>
-        <button class="hud-btn danger" id="disconnectBtn" type="button">断开</button>
+        <span class="hud-state-chip" id="keyboardStateChip" hidden>⌨ 开</span>
+        <span class="hud-state-chip" id="touchpadStateChip" hidden>触控板 1.8x</span>
       </div>
-
-      <div class="hud-actions">
-        <button class="hud-btn toggle" id="clickToggle" type="button" aria-pressed="true">
-          点击同步 <span class="toggle-state">开</span>
-        </button>
-        <div class="touchpad-actions" role="group" aria-label="触控板设置">
-          <button class="hud-btn touchpad-action" id="touchpadBtn" type="button" aria-pressed="false" title="使用手机触控板手势">
-            触控板
-          </button>
-          <button class="hud-btn wheel-dir-action" id="wheelDirBtn" type="button" aria-pressed="true" title="触控板滚轮方向" hidden>
-            滚轮 自然
-          </button>
-          <button class="hud-btn touchpad-speed" id="touchpadSpeedBtn" type="button" title="触控板移动速度，点击切换" hidden>
-            速度 1.8x
-          </button>
-        </div>
-        <button class="hud-btn keyboard-action" id="keyboardBtn" type="button" aria-pressed="false" aria-label="捕获实体键盘">
-          <span class="keyboard-symbol" aria-hidden="true">⌨</span>
-          <span>键盘</span>
-        </button>
-        <button class="hud-btn right-click-action" id="rightClickBtn" type="button" aria-label="在当前位置单击右键">
-          <span class="mouse-action-dot" aria-hidden="true"></span>
-          <span>右键</span>
-        </button>
-        <div class="side-actions" role="group" aria-label="鼠标侧键映射">
-          <button class="hud-btn side-action" id="backButton" type="button" aria-pressed="false" title="鼠标后退侧键 (X1)" aria-label="鼠标后退侧键 X1">
-            <span class="side-arrow" aria-hidden="true">←</span>
-            <span>后退</span>
-          </button>
-          <button class="hud-btn side-action" id="forwardButton" type="button" aria-pressed="false" title="鼠标前进侧键 (X2)" aria-label="鼠标前进侧键 X2">
-            <span class="side-arrow" aria-hidden="true">→</span>
-            <span>前进</span>
-          </button>
-        </div>
-        <button class="hud-btn icon" id="fsBtn" type="button" aria-label="切换全屏" title="切换全屏">
-          <span aria-hidden="true">⛶</span>
-        </button>
-      </div>
-
-      <div class="mouse-monitor" id="mouseMonitor" aria-live="polite" aria-label="鼠标事件捕获">
-        <span class="mouse-monitor-label"><span class="monitor-dot" aria-hidden="true"></span>鼠标事件</span>
-        <div class="mouse-monitor-track" id="mouseMonitorTrack">
-          <span class="mouse-monitor-empty">点击鼠标按键查看原始事件…</span>
-        </div>
-      </div>
+      <button class="hud-btn config-button" id="configBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="configLayer">
+        <span aria-hidden="true">⚙</span> 配置
+      </button>
     </div>
+
+    <section class="config-layer" id="configLayer" hidden>
+      <div class="config-dialog" role="dialog" aria-modal="true" aria-labelledby="configTitle">
+        <header class="config-head">
+          <div>
+            <p class="eyebrow"><span>03</span> CONTROL SETUP</p>
+            <h2 id="configTitle">控制配置</h2>
+          </div>
+          <button class="config-close" id="configCloseBtn" type="button" aria-label="关闭配置">×</button>
+        </header>
+
+        <div class="config-body">
+          <section class="config-section">
+            <h3>输入</h3>
+            <div class="config-row">
+              <div class="config-copy">
+                <span>点击同步</span>
+                <small>关闭后不发送鼠标按键与滚轮</small>
+              </div>
+              <button class="hud-btn toggle" id="clickToggle" type="button" aria-pressed="true">
+                点击同步 <span class="toggle-state">开</span>
+              </button>
+            </div>
+            <div class="config-row">
+              <div class="config-copy">
+                <span>实体键盘</span>
+                <small>捕获手机连接的键盘，不弹出软键盘</small>
+              </div>
+              <div class="config-control">
+                <button class="hud-btn keyboard-action" id="keyboardBtn" type="button" aria-pressed="false" aria-label="捕获实体键盘">
+                  <span class="keyboard-symbol" aria-hidden="true">⌨</span>
+                  <span>键盘</span>
+                </button>
+                <span class="keyboard-status" id="keyboardStatus" hidden>捕获中</span>
+              </div>
+            </div>
+            <div class="config-row">
+              <div class="config-copy">
+                <span>触控板</span>
+                <small>单指相对移动、轻点左键、双指右键与滚轮</small>
+              </div>
+              <button class="hud-btn touchpad-action" id="touchpadBtn" type="button" aria-pressed="false" title="使用手机触控板手势">
+                触控板
+              </button>
+            </div>
+            <div class="config-row" id="touchpadOptionsRow" hidden>
+              <div class="config-copy">
+                <span>触控板参数</span>
+                <small>滚轮方向与移动速度</small>
+              </div>
+              <div class="config-control">
+                <button class="hud-btn wheel-dir-action" id="wheelDirBtn" type="button" aria-pressed="true" title="触控板滚轮方向">
+                  滚轮 自然
+                </button>
+                <button class="hud-btn touchpad-speed" id="touchpadSpeedBtn" type="button" title="触控板移动速度，点击切换">
+                  速度 1.8x
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section class="config-section">
+            <h3>鼠标按键</h3>
+            <div class="config-row">
+              <div class="config-copy">
+                <span>快捷按键</span>
+                <small>在当前光标位置触发对应鼠标键</small>
+              </div>
+              <div class="config-control">
+                <button class="hud-btn right-click-action" id="rightClickBtn" type="button" aria-label="在当前位置单击右键">
+                  <span class="mouse-action-dot" aria-hidden="true"></span>
+                  <span>右键</span>
+                </button>
+                <div class="side-actions" role="group" aria-label="鼠标侧键映射">
+                  <button class="hud-btn side-action" id="backButton" type="button" aria-pressed="false" title="鼠标后退侧键 (X1)" aria-label="鼠标后退侧键 X1">
+                    <span class="side-arrow" aria-hidden="true">←</span>
+                    <span>后退</span>
+                  </button>
+                  <button class="hud-btn side-action" id="forwardButton" type="button" aria-pressed="false" title="鼠标前进侧键 (X2)" aria-label="鼠标前进侧键 X2">
+                    <span class="side-arrow" aria-hidden="true">→</span>
+                    <span>前进</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="config-section">
+            <h3>显示与连接</h3>
+            <div class="config-row">
+              <div class="config-copy">
+                <span>显示</span>
+                <small>全屏后可请求横屏锁定</small>
+              </div>
+              <div class="config-control">
+                <button class="hud-btn" id="fsBtn" type="button" aria-label="切换全屏" title="切换全屏">
+                  <span aria-hidden="true">⛶</span>
+                  <span class="fs-text">全屏</span>
+                </button>
+                <button class="hud-btn danger" id="disconnectBtn" type="button">断开</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="config-section">
+            <h3>鼠标事件</h3>
+            <div class="mouse-monitor" id="mouseMonitor" aria-live="polite" aria-label="鼠标事件捕获">
+              <span class="mouse-monitor-label"><span class="monitor-dot" aria-hidden="true"></span>鼠标事件</span>
+              <div class="mouse-monitor-track" id="mouseMonitorTrack">
+                <span class="mouse-monitor-empty">点击鼠标按键查看原始事件…</span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
 
     <section class="reconnect-layer" id="reconnectLayer" hidden>
       <div class="reconnect-dialog" role="alertdialog" aria-modal="true" aria-labelledby="reconnectTitle" aria-describedby="reconnectMessage">
