@@ -263,8 +263,8 @@ func (s *bridgeServer) handleClientMessage(conn *websocket.Conn, msg *clientMess
 		if msg.Dx == nil || msg.Dy == nil {
 			return s.sendError(conn, "invalid relative movement")
 		}
-		dx := max(-500, min(500, *msg.Dx))
-		dy := max(-500, min(500, *msg.Dy))
+		dx := max(-4000, min(4000, *msg.Dx))
+		dy := max(-4000, min(4000, *msg.Dy))
 		if dx != 0 || dy != 0 {
 			s.input.Send(inputEvent{kind: inputRelative, dx: dx, dy: dy})
 		}
