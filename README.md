@@ -3,9 +3,8 @@
 [![tests](https://github.com/schaepher/web-mouse/actions/workflows/tests.yml/badge.svg)](https://github.com/schaepher/web-mouse/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-把一台连着蓝牙鼠标/键盘的手机，变成 Windows 的**绝对定位鼠标和键盘**。手机浏览器
-打开网页后，移动蓝牙鼠标可移动 Windows 光标，开启键盘捕获后实体键盘按键会发送到
-Windows。
+把一台连着蓝牙鼠标/键盘的手机，变成 Windows / macOS 的**绝对定位鼠标和键盘**。手机浏览器
+打开网页后，移动蓝牙鼠标可移动电脑光标，开启键盘捕获后实体键盘按键会发送到电脑。
 
 服务端使用 Go 编写，托盘由 [MyGo](https://github.com/egoist/mygo) 提供。
 前端资源嵌入单个可执行文件，运行时不需要 Python、Node.js 或浏览器插件。
@@ -14,7 +13,9 @@ Windows。
 - 托盘菜单支持：打开控制页、复制手机地址、监听设置、开机启动、退出
 - MyGo 原生设置窗口，可修改监听地址与端口并立即重启服务
 - 配置持久化到当前用户配置目录，下次启动自动使用
-- 开机启动使用当前用户注册表 Run 项，可在菜单中随时开关
+- 支持 Windows 10/11 与 macOS 11+（Apple Silicon 原生 arm64）
+- Windows 使用 Win32，macOS 使用 CoreGraphics，共享同一套 WebSocket 协议
+- 开机启动使用当前用户的系统登录项，可在菜单中随时开关
 - HTTP 静态页面 + 同端口 WebSocket 实时坐标和键盘事件
 - 手机端全屏绝对坐标映射，带自定义光标
 - 全屏后自动请求锁定横屏；PWA manifest 声明 `orientation: landscape`
@@ -41,8 +42,8 @@ Windows。
 - 同一时间只允许一个控制端，避免多台设备抢光标
 - 服务端对输入限流并合并连续鼠标移动，异常客户端不会无限占用 CPU
 - 静态资源支持 gzip 与 ETag 缓存
-- 多显示器：映射整个 Windows 虚拟桌面
-- 服务端可执行文件内嵌前端，移动 exe 后仍可运行（开机启动项需要重新设置）
+- 多显示器：映射 Windows 虚拟桌面或 macOS 多显示器全局坐标
+- 服务端可执行文件内嵌前端，移动可执行文件后仍可运行（开机启动项需要重新设置）
 - 跨站 WebSocket 防护、无遥测
 
 > 灵感来源：[penput](https://docs.rs/crate/penput/latest)。
@@ -63,7 +64,7 @@ Windows。
 
 要求：
 
-- Windows 10 / 11（仅 Windows）
+- Windows 10 / 11，或 macOS 11+（Apple Silicon / Intel）
 - 构建需要 **Go 1.27.3+**（MyGo 的要求）
 - 手机和电脑在同一个局域网（Wi-Fi）
 
@@ -100,6 +101,37 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 `build.ps1` 使用 `CGO_ENABLED=0`、`-H=windowsgui` 和 `-trimpath` 生成
 `dist\OpenMouth.exe`。应用启动后会常驻通知区域；手动启动时默认打开控制页。
 
+### macOS（arm64）
+
+在 macOS 上执行：
+
+```bash
+git clone https://github.com/schaepher/web-mouse.git
+cd web-mouse
+chmod +x build-macos.sh
+./build-macos.sh
+open dist/OpenMouth.app
+```
+
+脚本使用 `CGO_ENABLED=0` 和纯 Go 的 CoreGraphics 调用，默认生成 Apple Silicon
+`arm64` 应用包；Intel Mac 可用 `GOARCH=amd64 ./build-macos.sh`。
+
+首次运行后需要在 **系统设置 → 隐私与安全性 → 辅助功能** 中勾选 OpenMouth。
+没有该权限时网页顶部会显示「无鼠标权限」，鼠标和键盘事件不会注入。
+授予权限后重新启动 OpenMouth 或重新连接页面。
+
+建议把 `dist/OpenMouth.app` 移到 `/Applications` 再授权；重新构建后如果权限丢失，
+删除旧条目并重新添加。
+
+macOS 配置文件位于：
+
+```text
+~/Library/Application Support/OpenMouth/config.json
+```
+
+macOS 的 `Meta`/`Win` 键映射为 Command，`Alt` 映射为 Option；屏幕键盘布局仍沿用
+Windows 11 传统样式。
+
 ### 托盘菜单
 
 | 菜单 | 作用 |
@@ -107,7 +139,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 | 打开控制页 | 用默认浏览器打开本机控制页 |
 | 手机访问（点击复制） | 复制手机可访问的局域网 URL |
 | 监听设置… | 打开原生设置窗口，修改监听地址和端口 |
-| 开机启动 | 开关当前用户的登录启动项，状态会写入注册表 Run 项 |
+| 开机启动 | 开关当前用户的系统登录项；Windows 写入注册表 Run 项，macOS 使用系统登录项 |
 | 退出 | 停止 HTTP/WebSocket 服务并退出托盘 |
 
 ### 监听设置
@@ -124,7 +156,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 配置保存在：
 
 ```text
-%APPDATA%\OpenMouth\config.json
+Windows: %APPDATA%\OpenMouth\config.json
+macOS:   ~/Library/Application Support/OpenMouth/config.json
 ```
 
 示例：
@@ -139,9 +172,10 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 启动时命令行 `--host` / `--port` 会覆盖配置文件中的值；在设置窗口保存后，当前值
 会写回配置文件。
 
-开机启动指向**当前 exe 的绝对路径**。移动或重命名 `OpenMouth.exe` 后，请在托盘中
-关闭再重新开启「开机启动」。通过 `go run .` 启动的是临时构建产物，请勿使用该模式
-设置开机启动；日常使用请运行 `dist\OpenMouth.exe`。
+开机启动指向**当前可执行文件或 App 的绝对路径**。移动或重命名
+`OpenMouth.exe` / `OpenMouth.app` 后，请在托盘中关闭再重新开启「开机启动」。
+通过 `go run .` 启动的是临时构建产物，请勿使用该模式设置开机启动；日常使用请运行
+`dist\OpenMouth.exe`（Windows）或 `/Applications/OpenMouth.app`（macOS）。
 
 ### 手机上使用
 
@@ -174,7 +208,8 @@ New-NetFirewallRule -DisplayName "OpenMouth" -Direction Inbound -Protocol TCP -L
 
 浏览器不能读取手机操作系统的全局鼠标坐标，但页面全屏后，蓝牙鼠标在**顶部控制栏
 以下移动区域**的 `pointermove` 事件就是可用的位置来源。Go 服务端把移动区域归一化
-坐标映射到 Windows 虚拟桌面，再调用 Win32 `SetCursorPos`：
+坐标映射到目标系统的全局桌面，再调用 Win32 `SetCursorPos` / CoreGraphics
+`CGEventCreateMouseEvent`：
 
 ```text
 x = virtual_left + round(nx * (virtual_width  - 1))
@@ -184,18 +219,18 @@ y = virtual_top  + round(ny * (virtual_height - 1))
 - `nx, ny`：移动区域内坐标除以移动区域宽高，范围 0..1。
 - 移动区域左下角 → 虚拟桌面左下角；右上角 → 右上角。
 - 顶部控制栏不参与坐标映射，移动区域内没有按钮。
-- 多显示器时使用虚拟桌面整体边界，而不是主屏。
+- 多显示器时使用虚拟桌面整体边界，而不是主屏；macOS 使用多显示器全局坐标。
 - 页面坐标是**比例映射**，因此手机横竖屏、不同分辨率都能工作；手机与电脑的
   宽高比不同时会拉伸，但四个角和屏幕边缘保持对应。
 
 ```
- Phone browser                         Windows PC
+ Phone browser                         Host PC
 ┌──────────────────┐   WebSocket   ┌───────────────────────┐
 │ full-screen page │ ────────────▶ │ Go server             │
 │ pointermove      │  normalized   │  ├─ gorilla/websocket │
 │ (Bluetooth mouse)│  x/y, buttons │  ├─ net/http + embed  │
-└──────────────────┘               │  └─ Win32 SetCursorPos│
-          ▲                         │     SendInput         │
+└──────────────────┘               │  └─ Win32 / CoreGraphics│
+          ▲                         │     input injection    │
           └──── HTTP page ──────────┴───────────────────────┘
                                    MyGo tray: startup / exit
 ```
@@ -206,9 +241,13 @@ Windows 的鼠标输入属于具体的登录会话。如果服务由 Session 0 �
 另一个 Windows 登录会话启动，`SetCursorPos` 可能没有权限，或只能操作那个不可见的
 桌面。请像普通程序一样，在你正在看的桌面里启动 OpenMouth。
 
-服务启动时会做一次无位移的注入探测；失败时 `/api/info` 的 `input.available` 为
-`false`，手机页面会显示「无鼠标权限」，托盘也会继续运行。此时请检查：
-是否运行在同一登录会话、是否有安全软件阻止模拟输入、可执行文件是否处于受限沙箱。
+macOS 需要把 OpenMouth 加入 **系统设置 → 隐私与安全性 → 辅助功能**；未授权时
+CoreGraphics 会丢弃注入事件，网页显示「无鼠标权限」。
+
+服务启动时会检查输入可用性；失败或缺少 macOS 辅助功能权限时 `/api/info` 的
+`input.available` 为 `false`，手机页面会显示「无鼠标权限」，托盘也会继续运行。
+此时请检查：是否运行在同一登录会话、是否有安全软件阻止模拟输入、可执行文件是否
+处于受限沙箱，或 macOS 辅助功能权限是否已授予。
 
 ---
 
@@ -356,7 +395,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - Win、Alt+Tab、Ctrl+Alt+Del 等组合可能被手机系统或 Windows 安全机制拦截；
   本项目不承诺这些系统级快捷键
 - 不支持手机软键盘、输入法组合和文本粘贴；中文输入由 Windows 自身输入法处理
-- 字符最终遵循 Windows 的键盘布局；手机与电脑布局不同时，标点/字符可能有差异
+- 字符最终遵循目标系统的键盘布局；手机与电脑布局不同时，标点/字符可能有差异
 
 ### 横屏说明
 
@@ -376,7 +415,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
   连接（CSWSH）。
 - 页面没有登录/PIN。需要更强隔离时，使用防火墙限制来源 IP，或改成只监听
   `127.0.0.1` 后通过 SSH 端口转发访问。
-- 服务以当前用户权限运行；它不会也不能绕过 Windows 的 UAC/安全桌面。
+- 服务以当前用户权限运行；它不会也不能绕过 Windows 的 UAC/安全桌面或 macOS 辅助功能保护。
 - 键盘捕获必须由页面上手动开启；关闭/失焦/断线会释放按键，不记录输入内容。
 - 开机启动项写入当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，
   仅影响当前用户，不请求管理员权限。
@@ -387,7 +426,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 本项目没有遥测、广告、统计脚本或外部 CDN，页面资源全部编译进 exe。
 - 运行日志只输出到启动它的终端；项目不会上传日志、设备信息、鼠标或键盘数据。
 - 键盘按键不会写入日志；WebSocket 断线时服务端只做按键释放。
-- 开机启动设置只在本机注册表保存一个 Run 项，可在托盘中关闭。
+- 开机启动设置只在当前用户的系统登录项中保存一条记录，可在托盘中关闭。
 - 监听配置文件只包含地址和端口，保存在当前用户的 `%APPDATA%\OpenMouth\config.json`。
 - 提交 Issue、截图或日志前，请删除真实局域网 IP、主机名、用户名、文件路径
   和其他可识别信息。预览截图使用模拟数据。
@@ -431,7 +470,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 服务端欢迎消息：
 
 ```json
-{"type":"welcome","name":"OpenMouth","version":"0.18.1","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
+{"type":"welcome","name":"OpenMouth","version":"0.19.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
 ```
 
 - `input.available` 表示服务端当前会话是否允许注入输入；如果启动会话不对，
@@ -466,9 +505,10 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 ├─ input_queue.go            # 输入串行化、鼠标移动合并
 ├─ rate_limit.go             # 每连接输入限流
 ├─ static_server.go          # 静态资源 gzip + ETag 缓存
-├─ mouse.go / mouse_windows.go / mouse_other.go
-│                            # 坐标映射、Win32 鼠标与键盘注入
+├─ mouse.go / mouse_windows.go / mouse_darwin.go / mouse_other.go
+│                            # 坐标映射、Win32 / CoreGraphics 输入注入
 ├─ keymap.go                 # KeyboardEvent.code → Windows VK
+├─ keymap_darwin.go          # KeyboardEvent.code → macOS 虚拟键码
 ├─ assets.go / version.go    # 内嵌前端与版本
 ├─ *_test.go                 # 单元与 WebSocket 协议测试
 ├─ static/
@@ -480,6 +520,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 │  ├─ tray-32.png
 │  └─ favicon.svg
 ├─ build.ps1 / build.bat / run.ps1 / start.bat
+├─ build-macos.sh
 ├─ install.ps1 / install.bat
 ├─ tools/allow-firewall.ps1
 ├─ docs/                     # 页面预览截图
@@ -499,6 +540,16 @@ go test ./...
 go vet ./...
 ```
 
+macOS arm64 交叉编译检查：
+
+```powershell
+$env:CGO_ENABLED="0"
+$env:GOOS="darwin"
+$env:GOARCH="arm64"
+go vet ./...
+go build -trimpath -buildvcs=false -o dist/OpenMouth-darwin-arm64 .
+```
+
 测试使用假的输入控制器，不会移动真实光标；覆盖归一化映射、静态资源/信息接口、
 gzip/ETag 缓存、WebSocket 握手与 Origin 校验、单控制端拒绝、输入限流、鼠标/键盘
 消息、断开时按键释放，以及监听配置的读写和校验。
@@ -507,10 +558,11 @@ gzip/ETag 缓存、WebSocket 握手与 Origin 校验、单控制端拒绝、输�
 
 ## 已知限制
 
-- 仅支持 Windows（使用 Win32 `SetCursorPos` / `SendInput`）。
+- 支持 Windows 10/11 和 macOS 11+；Windows 使用 Win32，macOS 使用 CoreGraphics。
+- macOS 必须授予「辅助功能」权限，否则只能打开页面但无法注入输入。
 - 键盘捕获只支持手机已连接的实体键盘，不弹出软键盘；手机输入法组合不在支持范围内。
-- Win、Alt+Tab、Ctrl+Alt+Del 等系统级快捷键可能无法捕获或注入；字符遵循 Windows
-  键盘布局。
+- Win、Alt+Tab、Ctrl+Alt+Del 等系统级快捷键可能无法捕获或注入；字符遵循目标系统的
+  键盘布局。macOS 的 Win 映射为 Command，Alt 映射为 Option。
 - 鼠标侧键可能被手机系统或浏览器保留为页面后退/前进；页面会阻止其默认行为，
   但无法覆盖页面之前的系统级拦截。
 - 构建依赖 MyGo 当前要求的 Go 1.27.3+；运行时不需要 Go。
@@ -522,11 +574,11 @@ gzip/ETag 缓存、WebSocket 握手与 Origin 校验、单控制端拒绝、输�
 - 不能控制以管理员身份运行的程序的安全桌面/UAC 界面（Windows 输入隔离）。
 - 如果手机浏览器把蓝牙鼠标事件合并/降频，移动可能不如原生触控板跟手；本项目
   已用 `requestAnimationFrame` 合并发送，尽量降低延迟。
-- 开机启动项保存的是当前 exe 路径；移动程序后需要重新设置。
+- 开机启动项保存的是当前可执行文件路径；移动程序后需要重新设置。
 - 修改监听地址或端口会重启服务，已连接的手机会断开，需要重新访问新地址。
 - 配置文件损坏或端口非法时，启动会回退到默认 `0.0.0.0:8080`。
-- 托盘应用使用 `-H=windowsgui` 构建，没有控制台窗口；调试请使用
-  `go run . --server-only` 或 `go run . --probe`。
+- Windows 托盘应用使用 `-H=windowsgui` 构建，没有控制台窗口；调试请使用
+  `go run . --server-only` 或 `go run . --probe`。macOS 可直接从终端运行二进制查看日志。
 
 ## License
 

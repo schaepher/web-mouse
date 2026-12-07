@@ -39,3 +39,42 @@ jobs:
 
       - name: Build Windows tray application
         run: go build -trimpath -buildvcs=false -ldflags="-s -w -H=windowsgui" -o dist/OpenMouth.exe .
+
+      - name: Build macOS arm64 application
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = "0"
+          $env:GOOS = "darwin"
+          $env:GOARCH = "arm64"
+          go vet ./...
+          go build -trimpath -buildvcs=false -o dist/OpenMouth-darwin-arm64 .
+
+  macos:
+    name: Go on macOS
+    runs-on: macos-14
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+          cache: true
+
+      - name: Download modules
+        run: go mod download
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Run tests
+        run: go test ./...
+
+      - name: Build and probe macOS input
+        run: |
+          go build -trimpath -buildvcs=false -o dist/OpenMouth-macos .
+          ./dist/OpenMouth-macos --probe

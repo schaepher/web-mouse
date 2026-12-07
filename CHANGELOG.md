@@ -5,6 +5,18 @@
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-07
+
+### Added
+
+- macOS 11+ 原生输入后端，支持 Apple Silicon arm64
+- CoreGraphics 鼠标绝对移动、相对移动、按键、垂直/水平滚轮和拖动
+- macOS 键盘事件、修饰键 flags、F1–F12、方向键、数字键盘和按键释放
+- macOS 多显示器全局坐标映射
+- 辅助功能权限检测；未授权时网页显示「无鼠标权限」
+- `build-macos.sh` 生成 `OpenMouth.app` 应用包
+- CI 增加 macOS arm64 交叉编译检查
+
 ## [0.18.1] - 2026-12-07
 
 ### Changed

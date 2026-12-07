@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package main
 
@@ -7,10 +7,10 @@ import (
 	"log"
 )
 
-var errWindowsOnly = errors.New("OpenMouth mouse control requires Windows")
+var errUnsupportedPlatform = errors.New("OpenMouth mouse control requires Windows or macOS")
 
 func newInputController() (inputController, error) {
-	return nil, errWindowsOnly
+	return nil, errUnsupportedPlatform
 }
 
 func showError(title, message string) { log.Printf("%s: %s", title, message) }

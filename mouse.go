@@ -2,7 +2,7 @@ package main
 
 import "math"
 
-// screenBounds describes the Windows virtual desktop in physical pixels.
+// screenBounds describes the host virtual desktop in screen coordinates.
 type screenBounds struct {
 	Left   int `json:"left"`
 	Top    int `json:"top"`

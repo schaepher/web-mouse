@@ -1,11 +1,11 @@
 # Contributing
 
 感谢你愿意改进 OpenMouth。这个项目专注于一个很小的目标：让带蓝牙鼠标的手机
-通过局域网控制 Windows 光标。
+通过局域网控制 Windows / macOS 光标。
 
 ## 开发环境
 
-- Windows 10 / 11
+- Windows 10 / 11 或 macOS 11+
 - Go 1.27.3+（MyGo 的要求）
 - 无第三方运行时依赖
 
@@ -32,13 +32,33 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 如果 PowerShell 已允许本地脚本，也可以直接运行 `.\build.ps1`。
 
+macOS 构建应用包：
+
+```bash
+chmod +x build-macos.sh
+./build-macos.sh
+open dist/OpenMouth.app
+```
+
+macOS 输入注入需要辅助功能权限；测试前先在系统设置中授权。
+
 测试使用假鼠标控制器，不会移动真实光标。
+
+跨平台编译检查：
+
+```powershell
+$env:CGO_ENABLED="0"
+$env:GOOS="darwin"
+$env:GOARCH="arm64"
+go build -trimpath -buildvcs=false -o dist/OpenMouth-darwin-arm64 .
+```
 
 ## 手工测试清单
 
 涉及输入注入、托盘、浏览器兼容性或 UI 的改动，请尽量在真实设备上验证：
 
-- [ ] 在交互式 Windows 桌面启动，`--probe` 显示 `input.available: true`
+- [ ] 在交互式 Windows 桌面或已授权的 macOS 启动，`--probe` 显示 `input.available: true`
+- [ ] macOS 首次运行能识别辅助功能权限状态，未授权时页面显示「无鼠标权限」
 - [ ] 手机与电脑在同一局域网，能打开页面
 - [ ] 蓝牙鼠标移动时光标位置正确对应
 - [ ] 左键、右键、中键、滚轮
@@ -74,7 +94,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - [ ] 托盘「退出」会停止 HTTP/WebSocket 服务并移除托盘图标
 - [ ] 第二次启动不会产生第二个托盘图标，而是打开已运行实例的控制页
 
-开机启动项指向当前 exe 路径；请使用构建后的 `dist\OpenMouth.exe` 测试，
+开机启动项指向当前可执行文件路径；请使用构建后的 `dist\OpenMouth.exe` 或
+`dist/OpenMouth.app` 测试，
 不要用 `go run .` 的临时可执行文件设置开机启动。
 
 ## 代码约定
@@ -84,7 +105,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - 服务端坐标一律使用 0..1 的归一化值，像素映射只在鼠标控制层处理。
 - 输入注入、WebSocket 协议或安全边界的改动必须补充测试。
 - 不要记录或提交真实的 IP、用户名、主机名、文件路径或设备信息。
-- 托盘应用使用 `-H=windowsgui` 构建；新增错误处理时请考虑没有控制台的情况。
+- Windows 托盘应用使用 `-H=windowsgui` 构建；新增错误处理时请考虑没有控制台的情况。
+- macOS 输入后端通过 CoreGraphics 注入，修改 `mouse_darwin.go` 时请同时做 macOS arm64
+  交叉编译检查。
 
 ## 提交与 Pull Request
 
