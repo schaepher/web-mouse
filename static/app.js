@@ -52,6 +52,8 @@
   const touchpadSpeedKey = "openmouth.touchpadSpeed";
   const TOUCHPAD_SPEEDS = [3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8];
   const DEFAULT_TOUCHPAD_SPEED = 7;
+  const TOUCHPAD_DOUBLE_TAP_MS = 450;
+  const TOUCHPAD_DRAG_HOLD_MS = 500;
 
   function readTouchpadSpeed() {
     try {
@@ -129,6 +131,7 @@
       longPressTimer: 0,
     },
     clickSync: readBool(storageKey, true),
+    lastTouchpadTapAt: 0,
     heartbeat: 0,
     lastPong: 0,
     wakeLock: null,
@@ -685,6 +688,7 @@
     window.clearTimeout(state.helloTimer);
     state.connected = false;
     state.connecting = false;
+    state.lastTouchpadTapAt = 0;
     state.pending = null;
     if (state.raf) {
       cancelAnimationFrame(state.raf);
@@ -1307,6 +1311,7 @@
   function toggleTouchpadMode() {
     if (!state.connected) return;
     state.touchpadMode = !state.touchpadMode;
+    state.lastTouchpadTapAt = 0;
     writeBool(touchpadStorageKey, state.touchpadMode);
     resetTouchpadGesture();
     updateTouchpadUi();
@@ -1422,15 +1427,16 @@
     if (state.connected) sendButtonAtCursor(0, "up");
   }
 
-  function armTouchpadLongPress(gesture) {
+  function armTouchpadDoubleTapDrag(gesture) {
     clearTouchpadLongPress(gesture);
     gesture.longPressTimer = window.setTimeout(() => {
       gesture.longPressTimer = 0;
       if (!state.connected || !state.touchpadMode || !state.clickSync) return;
       if (gesture.touches.size !== 1 || gesture.singleMoved || gesture.dragging) return;
+      state.lastTouchpadTapAt = 0;
       gesture.dragging = true;
       sendButtonAtCursor(0, "down");
-    }, 500);
+    }, TOUCHPAD_DRAG_HOLD_MS);
   }
 
   function resetTouchpadGesture() {
@@ -1514,8 +1520,12 @@
     }
 
     if (gesture.touches.size === 1) {
+      const now = performance.now();
+      const secondTap =
+        state.lastTouchpadTapAt > 0 &&
+        now - state.lastTouchpadTapAt <= TOUCHPAD_DOUBLE_TAP_MS;
       gesture.maxTouches = 1;
-      gesture.startAt = performance.now();
+      gesture.startAt = now;
       gesture.startX = event.clientX;
       gesture.startY = event.clientY;
       gesture.singleMoved = false;
@@ -1538,11 +1548,12 @@
       gesture.fourStartY = 0;
       gesture.fourArmed = false;
       gesture.fourMoved = false;
-      armTouchpadLongPress(gesture);
+      if (secondTap) armTouchpadDoubleTapDrag(gesture);
       return true;
     }
 
     if (gesture.touches.size === 2) {
+      state.lastTouchpadTapAt = 0;
       cancelTouchpadDrag(gesture);
       gesture.maxTouches = 2;
       const average = touchpadAverage();
@@ -1671,6 +1682,7 @@
 
     if (!gesture.singleMoved) {
       clearTouchpadLongPress(gesture);
+      state.lastTouchpadTapAt = 0;
       gesture.singleMoved = true;
       gesture.moveDx += dx;
       gesture.moveDy += dy;
@@ -1742,6 +1754,7 @@
       } else {
         sendButtonAtCursor(0, "down");
         sendButtonAtCursor(0, "up");
+        state.lastTouchpadTapAt = performance.now();
       }
     }
     resetTouchpadGesture();
@@ -1750,6 +1763,7 @@
 
   function handleTouchpadCancel(event) {
     if (!state.touchpadMode || event.pointerType !== "touch") return false;
+    state.lastTouchpadTapAt = 0;
     resetTouchpadGesture();
     return true;
   }
