@@ -92,9 +92,9 @@
     oskTouches: new Map(),
     oskTouchStartAt: 0,
     oskTouchMax: 0,
-    oskFourStartAt: 0,
-    oskFourArmed: false,
-    oskFourMoved: false,
+    oskMultiStartAt: 0,
+    oskMultiArmed: false,
+    oskMultiMoved: false,
     oskSuppressClicks: false,
     oskSuppressTimer: 0,
     touchpadGesture: {
@@ -106,6 +106,11 @@
       singleMoved: false,
       moveDx: 0,
       moveDy: 0,
+      threeStartAt: 0,
+      threeStartX: 0,
+      threeStartY: 0,
+      threeArmed: false,
+      threeMoved: false,
       fourStartAt: 0,
       fourStartX: 0,
       fourStartY: 0,
@@ -1204,9 +1209,9 @@
     state.oskTouches.clear();
     state.oskTouchStartAt = 0;
     state.oskTouchMax = 0;
-    state.oskFourStartAt = 0;
-    state.oskFourArmed = false;
-    state.oskFourMoved = false;
+    state.oskMultiStartAt = 0;
+    state.oskMultiArmed = false;
+    state.oskMultiMoved = false;
   }
 
   function armOskClickSuppression(delay = 500) {
@@ -1229,17 +1234,17 @@
       startY: event.clientY,
     });
     state.oskTouchMax = Math.max(state.oskTouchMax, state.oskTouches.size);
-    if (state.oskTouches.size === 4) {
-      state.oskFourStartAt = now;
-      state.oskFourArmed = now - state.oskTouchStartAt <= 400;
-      state.oskFourMoved = false;
+    if (state.oskTouches.size === 3) {
+      state.oskMultiStartAt = now;
+      state.oskMultiArmed = now - state.oskTouchStartAt <= 400;
+      state.oskMultiMoved = false;
       state.oskSuppressClicks = true;
       window.clearTimeout(state.oskSuppressTimer);
       event.preventDefault();
       event.stopPropagation();
     } else if (state.oskTouches.size > 4) {
-      state.oskFourArmed = false;
-      state.oskFourMoved = true;
+      state.oskMultiArmed = false;
+      state.oskMultiMoved = true;
       state.oskSuppressClicks = true;
       window.clearTimeout(state.oskSuppressTimer);
       event.preventDefault();
@@ -1249,12 +1254,12 @@
   function onOskTouchMove(event) {
     const touch = state.oskTouches.get(event.pointerId);
     if (!touch) return;
-    if (state.oskTouchMax >= 4) {
+    if (state.oskTouchMax >= 3) {
       if (
         Math.abs(event.clientX - touch.startX) > 8 ||
         Math.abs(event.clientY - touch.startY) > 8
       ) {
-        state.oskFourMoved = true;
+        state.oskMultiMoved = true;
       }
       event.preventDefault();
     }
@@ -1266,21 +1271,21 @@
     if (state.oskTouches.size > 0) return;
 
     const maxTouches = state.oskTouchMax;
-    const fourTap =
-      maxTouches >= 4 &&
-      state.oskFourArmed &&
-      !state.oskFourMoved &&
-      performance.now() - state.oskFourStartAt <= 350;
+    const multiTap =
+      maxTouches >= 3 &&
+      state.oskMultiArmed &&
+      !state.oskMultiMoved &&
+      performance.now() - state.oskMultiStartAt <= 350;
     resetOskTouchGesture();
-    if (maxTouches >= 4) armOskClickSuppression();
-    if (fourTap) setOskOpen(false);
+    if (maxTouches >= 3) armOskClickSuppression();
+    if (multiTap) setOskOpen(false);
   }
 
   function onOskTouchCancel(event) {
     if (!state.oskTouches.has(event.pointerId)) return;
     state.oskTouches.delete(event.pointerId);
     if (state.oskTouches.size > 0) return;
-    const wasMulti = state.oskTouchMax >= 4;
+    const wasMulti = state.oskTouchMax >= 3;
     resetOskTouchGesture();
     if (wasMulti) armOskClickSuppression();
   }
@@ -1425,6 +1430,11 @@
     gesture.twoMoved = false;
     gesture.scrolled = false;
     gesture.scrollAccum = 0;
+    gesture.threeStartAt = 0;
+    gesture.threeStartX = 0;
+    gesture.threeStartY = 0;
+    gesture.threeArmed = false;
+    gesture.threeMoved = false;
     gesture.fourStartAt = 0;
     gesture.fourStartX = 0;
     gesture.fourStartY = 0;
@@ -1484,6 +1494,11 @@
       gesture.twoMoved = false;
       gesture.scrolled = false;
       gesture.scrollAccum = 0;
+      gesture.threeStartAt = 0;
+      gesture.threeStartX = 0;
+      gesture.threeStartY = 0;
+      gesture.threeArmed = false;
+      gesture.threeMoved = false;
       gesture.fourStartAt = 0;
       gesture.fourStartX = 0;
       gesture.fourStartY = 0;
@@ -1507,6 +1522,15 @@
 
     gesture.maxTouches = Math.max(gesture.maxTouches, gesture.touches.size);
     gesture.twoMoved = true;
+    if (gesture.touches.size === 3) {
+      const average = touchpadAverage();
+      const now = performance.now();
+      gesture.threeStartAt = now;
+      gesture.threeStartX = average.x;
+      gesture.threeStartY = average.y;
+      gesture.threeArmed = !gesture.singleMoved && now - gesture.startAt <= 400;
+      gesture.threeMoved = false;
+    }
     if (gesture.touches.size === 4) {
       const average = touchpadAverage();
       const now = performance.now();
@@ -1540,6 +1564,17 @@
         Math.abs(average.y - gesture.fourStartY) > 8
       ) {
         gesture.fourMoved = true;
+      }
+      return true;
+    }
+
+    if (gesture.maxTouches === 3) {
+      const average = touchpadAverage();
+      if (
+        Math.abs(average.x - gesture.threeStartX) > 8 ||
+        Math.abs(average.y - gesture.threeStartY) > 8
+      ) {
+        gesture.threeMoved = true;
       }
       return true;
     }
@@ -1613,6 +1648,16 @@
         !gesture.fourMoved &&
         performance.now() - gesture.fourStartAt <= 350;
       if (fourTap) toggleOnScreenKeyboard();
+      resetTouchpadGesture();
+      return true;
+    }
+
+    if (gesture.maxTouches === 3) {
+      const threeTap =
+        gesture.threeArmed &&
+        !gesture.threeMoved &&
+        performance.now() - gesture.threeStartAt <= 350;
+      if (threeTap) toggleOnScreenKeyboard();
       resetTouchpadGesture();
       return true;
     }
