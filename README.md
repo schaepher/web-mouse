@@ -28,7 +28,8 @@ Windows。
 - 触控板模式：单指相对移动光标、单指轻点左键、双指轻点右键、双指上下滑动滚轮
 - 顶部只保留连接状态和「配置」按钮，其他控制全部收进弹窗配置页
 - 配置页集中管理点击同步、键盘、触控板、速度、方向、快捷鼠标键、全屏和断开
-- 网页内置屏幕键盘，支持字母、数字、Shift、Tab、Esc、空格、Enter 和退格
+- 网页内置屏幕键盘，参考 Windows 11 传统键盘布局
+- 屏幕键盘包含功能键、数字、符号、Ctrl/Alt/Win、Caps、Shift、方向键
 - 触控板模式下四指同时短按可开关屏幕键盘；配置页也可手动开关
 - 触控板移动速度按钮，支持 0.8x / 1.2x / 1.8x / 2.5x / 3.5x / 5.0x / 8.0x / 12.0x 八档
 - 触控板滚轮方向可切换「自然 / 传统」，设置保存在浏览器本地
@@ -315,12 +316,20 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 底部，会压缩鼠标移动区域，不会把按键放进移动区域。
 
 <p>
-  <img src="docs/preview-osk.png" width="320" alt="网页内置屏幕键盘">
+  <img src="docs/preview-osk.png" width="320" alt="Windows 11 风格传统屏幕键盘">
 </p>
 
-- 支持字母、数字、Shift、退格、Tab、Esc、空格、Enter
-- Shift 是一次性修饰键，下一次按键发送大写或数字符号
-- 键盘按键直接通过 `key` 协议发送到 Windows，最终由 Windows 输入法处理中文
+参考 Windows 11 屏幕键盘的传统布局：
+
+- Esc、F1–F12、Del
+- 数字行、符号键、Backspace
+- Tab、字母行、`[ ] \`
+- Caps、字母行、`; '`、Enter
+- 左右 Shift、字母行、`, . /`
+- Ctrl、Win、Alt、空格、Alt、Ctrl、方向键
+- Shift 是一次性修饰键，显示数字行和标点符号的上档字符
+- Ctrl / Alt / Win 是一次性修饰键，可组合 Ctrl+C、Alt+Tab、Win+D 等
+- Caps 只对屏幕键盘生效，开启后字母发送大写
 - 键盘收起按钮、触控板四指短按都可关闭
 - 屏幕键盘不是手机系统软键盘，不会弹出手机输入法
 
@@ -410,7 +419,7 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
 - 服务端欢迎消息：
 
 ```json
-{"type":"welcome","name":"OpenMouth","version":"0.14.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
+{"type":"welcome","name":"OpenMouth","version":"0.15.0","screen":{"left":0,"top":0,"width":2560,"height":1440},"input":{"available":true,"reason":""}}
 ```
 
 - `input.available` 表示服务端当前会话是否允许注入输入；如果启动会话不对，

@@ -87,7 +87,8 @@
     touchpadMode: readBool(touchpadStorageKey, false),
     touchpadNatural: readBool(touchpadDirectionKey, true),
     touchpadSpeed: readTouchpadSpeed(),
-    oskShift: false,
+    oskMods: new Set(),
+    oskCaps: false,
     touchpadGesture: {
       touches: new Map(),
       maxTouches: 0,
@@ -1008,15 +1009,29 @@
 
   const OSK_SHIFT_DIGITS = "!@#$%^&*()";
 
+  function oskShiftActive() {
+    return state.oskMods.has("ShiftLeft") || state.oskMods.has("ShiftRight");
+  }
+
   function updateOskLabels() {
+    const shifted = oskShiftActive();
     for (const button of oskKeys.querySelectorAll(".osk-key")) {
       if (button.dataset.shiftLabel) {
-        button.textContent = state.oskShift
-          ? button.dataset.shiftLabel
-          : button.dataset.label;
+        if (button.dataset.alpha === "true") {
+          button.textContent = state.oskCaps || shifted
+            ? button.dataset.shiftLabel
+            : button.dataset.label;
+        } else {
+          button.textContent = shifted
+            ? button.dataset.shiftLabel
+            : button.dataset.label;
+        }
       }
-      if (button.dataset.modifier === "shift") {
-        button.classList.toggle("is-active", state.oskShift);
+      if (button.dataset.modifier === "mod") {
+        button.classList.toggle("is-active", state.oskMods.has(button.dataset.code));
+      }
+      if (button.dataset.modifier === "caps") {
+        button.classList.toggle("is-active", state.oskCaps);
       }
     }
   }
@@ -1031,12 +1046,25 @@
     send({ type: "key", action, code, repeat: false }, true);
   }
 
+  function resetOskModifiers() {
+    state.oskMods.clear();
+    state.oskCaps = false;
+    updateOskLabels();
+  }
+
   function onOskKeyClick(event) {
     const button = event.target.closest(".osk-key");
     if (!button) return;
     event.preventDefault();
-    if (button.dataset.modifier === "shift") {
-      state.oskShift = !state.oskShift;
+    if (button.dataset.modifier === "caps") {
+      state.oskCaps = !state.oskCaps;
+      updateOskLabels();
+      return;
+    }
+    if (button.dataset.modifier === "mod") {
+      const code = button.dataset.code;
+      if (state.oskMods.has(code)) state.oskMods.delete(code);
+      else state.oskMods.add(code);
       updateOskLabels();
       return;
     }
@@ -1044,12 +1072,16 @@
 
     const code = button.dataset.code;
     if (!code) return;
-    const shifted = state.oskShift && Boolean(button.dataset.shiftLabel);
-    if (shifted) sendOskKey("ShiftLeft", "down");
+    const mods = new Set(state.oskMods);
+    if (state.oskCaps && button.dataset.alpha === "true") {
+      mods.add("ShiftLeft");
+    }
+    const modifierList = [...mods];
+    for (const modifier of modifierList) sendOskKey(modifier, "down");
     sendOskKey(code, "down");
     sendOskKey(code, "up");
-    if (shifted) sendOskKey("ShiftLeft", "up");
-    state.oskShift = false;
+    for (const modifier of modifierList.reverse()) sendOskKey(modifier, "up");
+    state.oskMods.clear();
     updateOskLabels();
   }
 
@@ -1065,6 +1097,7 @@
         button.dataset.code = key.code;
         button.dataset.label = key.label;
         if (key.shift) button.dataset.shiftLabel = key.shift;
+        if (key.alpha) button.dataset.alpha = "true";
         if (key.modifier) button.dataset.modifier = key.modifier;
         button.setAttribute("aria-label", key.shift ? `${key.label} / ${key.shift}` : key.label);
         button.textContent = key.label;
@@ -1073,31 +1106,63 @@
       oskKeys.appendChild(row);
     };
 
-    const digits = "1234567890".split("").map((digit, index) => ({
-      code: `Digit${digit}`,
-      label: digit,
-      shift: OSK_SHIFT_DIGITS[index],
-    }));
-    const letterRow = (letters) =>
-      letters.split("").map((letter) => ({
-        code: `Key${letter.toUpperCase()}`,
-        label: letter,
-        shift: letter.toUpperCase(),
-      }));
+    const plain = (code, label, extra = {}) => ({ code, label, ...extra });
+    const digit = (value, shift) => plain(`Digit${value}`, value, { shift });
+    const letter = (value) =>
+      plain(`Key${value.toUpperCase()}`, value, { alpha: true, shift: value.toUpperCase() });
+    const punctuation = (code, label, shift, extra = {}) =>
+      plain(code, label, { shift, ...extra });
+    const fn = (n) => plain(`F${n}`, `F${n}`, { className: "is-fn" });
+    const modifier = (code, label, className = "is-modifier") =>
+      plain(code, label, { modifier: "mod", className });
 
-    addRow(digits);
-    addRow(letterRow("qwertyuiop"));
-    addRow(letterRow("asdfghjkl"));
     addRow([
-      { code: "ShiftLeft", label: "Shift", modifier: "shift", className: "is-modifier" },
-      ...letterRow("zxcvbnm"),
-      { code: "Backspace", label: "⌫", className: "is-command" },
+      plain("Escape", "Esc", { className: "is-command" }),
+      ...Array.from({ length: 12 }, (_, index) => fn(index + 1)),
+      plain("Delete", "Del", { className: "is-command" }),
     ]);
     addRow([
-      { code: "Tab", label: "Tab", className: "is-command" },
-      { code: "Escape", label: "Esc", className: "is-command" },
-      { code: "Space", label: "空格", className: "is-space" },
-      { code: "Enter", label: "Enter", className: "is-command" },
+      punctuation("Backquote", "`", "~"),
+      ..."1234567890".split("").map((value, index) =>
+        digit(value, OSK_SHIFT_DIGITS[index])
+      ),
+      punctuation("Minus", "-", "_"),
+      punctuation("Equal", "=", "+"),
+      plain("Backspace", "⌫", { className: "is-command is-backspace" }),
+    ]);
+    addRow([
+      plain("Tab", "Tab", { className: "is-command is-tab" }),
+      ..."qwertyuiop".split("").map(letter),
+      punctuation("BracketLeft", "[", "{"),
+      punctuation("BracketRight", "]", "}"),
+      punctuation("Backslash", "\\", "|"),
+    ]);
+    addRow([
+      plain("CapsLock", "Caps", { modifier: "caps", className: "is-modifier is-caps" }),
+      ..."asdfghjkl".split("").map(letter),
+      punctuation("Semicolon", ";", ":"),
+      punctuation("Quote", "'", '"'),
+      plain("Enter", "↵", { className: "is-command is-enter" }),
+    ]);
+    addRow([
+      modifier("ShiftLeft", "Shift", "is-modifier is-shift"),
+      ..."zxcvbnm".split("").map(letter),
+      punctuation("Comma", ",", "<"),
+      punctuation("Period", ".", ">"),
+      punctuation("Slash", "/", "?"),
+      modifier("ShiftRight", "Shift", "is-modifier is-shift"),
+    ]);
+    addRow([
+      modifier("ControlLeft", "Ctrl", "is-modifier is-ctrl"),
+      modifier("MetaLeft", "Win", "is-modifier is-win"),
+      modifier("AltLeft", "Alt", "is-modifier is-alt"),
+      plain("Space", "空格", { className: "is-space" }),
+      modifier("AltRight", "Alt", "is-modifier is-alt"),
+      modifier("ControlRight", "Ctrl", "is-modifier is-ctrl"),
+      plain("ArrowLeft", "←", { className: "is-arrow" }),
+      plain("ArrowUp", "↑", { className: "is-arrow" }),
+      plain("ArrowDown", "↓", { className: "is-arrow" }),
+      plain("ArrowRight", "→", { className: "is-arrow" }),
     ]);
   }
 
@@ -1108,13 +1173,11 @@
       closeConfig({ restoreFocus: false });
       osk.hidden = false;
       document.body.classList.add("osk-open");
-      state.oskShift = false;
-      updateOskLabels();
+      resetOskModifiers();
     } else {
       osk.hidden = true;
       document.body.classList.remove("osk-open");
-      state.oskShift = false;
-      updateOskLabels();
+      resetOskModifiers();
       if (state.connected) {
         if (state.keyboardActive) focusKeyboardSink();
         else configBtn.focus({ preventScroll: true });

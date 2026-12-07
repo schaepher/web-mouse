@@ -1080,6 +1080,29 @@ h1 em {
   font-size: 9px;
 }
 
+.osk-key.is-fn {
+  font-size: 7px;
+}
+
+.osk-key.is-backspace,
+.osk-key.is-enter,
+.osk-key.is-tab,
+.osk-key.is-caps,
+.osk-key.is-shift {
+  flex: 1.35 1 0;
+}
+
+.osk-key.is-ctrl,
+.osk-key.is-alt,
+.osk-key.is-win {
+  font-size: 8px;
+}
+
+.osk-key.is-arrow {
+  flex: 0.9 1 0;
+  font-size: 14px;
+}
+
 .osk-key.is-space {
   flex: 4.2 1 0;
   font-size: 10px;

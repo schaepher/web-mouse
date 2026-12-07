@@ -5,6 +5,15 @@
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-07
+
+### Changed
+
+- 屏幕键盘改为参考 Windows 11 传统键盘的六行布局
+- 增加 Esc、F1–F12、Del、完整符号键、Caps、Ctrl、Win、Alt、方向键
+- Ctrl/Alt/Win/Shift 使用一次性修饰键，Caps 为屏幕键盘内切换
+- 键盘打开时仍压缩移动区域，不覆盖鼠标操作区
+
 ## [0.14.0] - 2026-12-07
 
 ### Added
