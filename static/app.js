@@ -38,6 +38,9 @@
   const wheelDirBtn = $("wheelDirBtn");
   const touchpadSpeedBtn = $("touchpadSpeedBtn");
   const mouseMonitorTrack = $("mouseMonitorTrack");
+  const scrollStripLeft = $("scrollStripLeft");
+  const scrollStripRight = $("scrollStripRight");
+  const scrollStrips = [scrollStripLeft, scrollStripRight];
   const reconnectLayer = $("reconnectLayer");
   const reconnectTitle = $("reconnectTitle");
   const reconnectMessage = $("reconnectMessage");
@@ -52,8 +55,11 @@
   const touchpadSpeedKey = "openmouth.touchpadSpeed";
   const TOUCHPAD_SPEEDS = [3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8];
   const DEFAULT_TOUCHPAD_SPEED = 7;
-  const TOUCHPAD_DOUBLE_TAP_MS = 450;
-  const TOUCHPAD_DRAG_HOLD_MS = 500;
+  const TOUCHPAD_DOUBLE_TAP_MS = 1000;
+  const TOUCHPAD_DRAG_HOLD_MS = 400;
+  // The second press may land anywhere on the pad. Allow generous finger
+  // movement while it is held so a real touch does not cancel the drag.
+  const TOUCHPAD_DRAG_SLOP = 40;
 
   function readTouchpadSpeed() {
     try {
@@ -128,10 +134,15 @@
       scrolled: false,
       scrollAccum: 0,
       dragging: false,
+      dragCandidate: false,
       longPressTimer: 0,
     },
     clickSync: readBool(storageKey, true),
     lastTouchpadTapAt: 0,
+    stripPointerId: null,
+    stripElement: null,
+    stripLastY: 0,
+    stripAccum: 0,
     heartbeat: 0,
     lastPong: 0,
     wakeLock: null,
@@ -690,6 +701,7 @@
     state.connecting = false;
     state.lastTouchpadTapAt = 0;
     state.pending = null;
+    resetScrollStrip();
     if (state.raf) {
       cancelAnimationFrame(state.raf);
       state.raf = 0;
@@ -1422,6 +1434,7 @@
 
   function cancelTouchpadDrag(gesture) {
     clearTouchpadLongPress(gesture);
+    gesture.dragCandidate = false;
     if (!gesture.dragging) return;
     gesture.dragging = false;
     if (state.connected) sendButtonAtCursor(0, "up");
@@ -1429,11 +1442,15 @@
 
   function armTouchpadDoubleTapDrag(gesture) {
     clearTouchpadLongPress(gesture);
+    gesture.dragCandidate = true;
     gesture.longPressTimer = window.setTimeout(() => {
       gesture.longPressTimer = 0;
       if (!state.connected || !state.touchpadMode || !state.clickSync) return;
-      if (gesture.touches.size !== 1 || gesture.singleMoved || gesture.dragging) return;
+      if (gesture.touches.size !== 1 || !gesture.dragCandidate || gesture.dragging) {
+        return;
+      }
       state.lastTouchpadTapAt = 0;
+      gesture.dragCandidate = false;
       gesture.dragging = true;
       sendButtonAtCursor(0, "down");
     }, TOUCHPAD_DRAG_HOLD_MS);
@@ -1469,6 +1486,7 @@
     gesture.scrolled = false;
     gesture.scrollAccum = 0;
     gesture.dragging = false;
+    gesture.dragCandidate = false;
     gesture.longPressTimer = 0;
     gesture.threeStartAt = 0;
     gesture.threeStartX = 0;
@@ -1521,6 +1539,7 @@
 
     if (gesture.touches.size === 1) {
       const now = performance.now();
+      // Location is intentionally not compared with the first tap.
       const secondTap =
         state.lastTouchpadTapAt > 0 &&
         now - state.lastTouchpadTapAt <= TOUCHPAD_DOUBLE_TAP_MS;
@@ -1674,6 +1693,19 @@
     if (gesture.touches.size !== 1) return true;
     const totalX = event.clientX - gesture.startX;
     const totalY = event.clientY - gesture.startY;
+    if (gesture.dragCandidate && !gesture.dragging) {
+      if (Math.hypot(totalX, totalY) <= TOUCHPAD_DRAG_SLOP) {
+        return true;
+      }
+      clearTouchpadLongPress(gesture);
+      gesture.dragCandidate = false;
+      state.lastTouchpadTapAt = 0;
+      gesture.singleMoved = true;
+      queueRelative(totalX, totalY);
+      moveDot(event.clientX, event.clientY);
+      showDot();
+      return true;
+    }
     if (!gesture.singleMoved && Math.hypot(totalX, totalY) < 4) {
       gesture.moveDx += dx;
       gesture.moveDy += dy;
@@ -1768,8 +1800,77 @@
     return true;
   }
 
+  function scrollStripAtPoint(event) {
+    for (const strip of scrollStrips) {
+      const rect = strip.getBoundingClientRect();
+      if (
+        rect.width > 1 &&
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      ) {
+        return strip;
+      }
+    }
+    return null;
+  }
+
+  function beginScrollStrip(event, strip) {
+    event.preventDefault();
+    state.stripPointerId = event.pointerId;
+    state.stripElement = strip;
+    state.stripLastY = event.clientY;
+    state.stripAccum = 0;
+    state.lastPointerType = "touch";
+    try {
+      pad.setPointerCapture(event.pointerId);
+    } catch (_) {
+      /* ignore */
+    }
+    strip.classList.add("is-active");
+  }
+
+  function moveScrollStrip(event) {
+    event.preventDefault();
+    if (!state.clickSync) return;
+    state.stripAccum += event.clientY - state.stripLastY;
+    state.stripLastY = event.clientY;
+    const direction = state.touchpadNatural ? 1 : -1;
+    while (Math.abs(state.stripAccum) >= 40) {
+      const steps = Math.trunc(state.stripAccum / 40);
+      state.stripAccum -= steps * 40;
+      sendTouchpadWheel(steps * 120 * direction);
+    }
+  }
+
+  function resetScrollStrip(event, releaseCapture = true) {
+    const pointerId = state.stripPointerId;
+    const strip = state.stripElement;
+    state.stripPointerId = null;
+    state.stripElement = null;
+    state.stripLastY = 0;
+    state.stripAccum = 0;
+    if (strip) strip.classList.remove("is-active");
+    if (releaseCapture && pointerId !== null) {
+      try {
+        if (pad.hasPointerCapture?.(pointerId)) {
+          pad.releasePointerCapture(pointerId);
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }
+    if (event) event.preventDefault();
+  }
+
   function onPointerMove(event) {
     if (!state.connected) return;
+    if (event.pointerId === state.stripPointerId) {
+      moveScrollStrip(event);
+      return;
+    }
+    if (event.pointerType === "touch" && state.stripPointerId !== null) return;
     if (state.touchpadMode && event.pointerType === "touch") {
       handleTouchpadMove(event);
       return;
@@ -1784,6 +1885,17 @@
 
   function onPointerDown(event) {
     if (!state.connected) return;
+    if (event.pointerType === "touch") {
+      if (state.stripPointerId !== null) {
+        event.preventDefault();
+        return;
+      }
+      const strip = scrollStripAtPoint(event);
+      if (strip) {
+        beginScrollStrip(event, strip);
+        return;
+      }
+    }
     if (state.touchpadMode && event.pointerType === "touch") {
       handleTouchpadDown(event);
       return;
@@ -1887,6 +1999,11 @@
 
   function onPointerUp(event) {
     if (!state.connected) return;
+    if (event.pointerId === state.stripPointerId) {
+      resetScrollStrip(event);
+      return;
+    }
+    if (event.pointerType === "touch" && state.stripPointerId !== null) return;
     if (state.touchpadMode && event.pointerType === "touch") {
       handleTouchpadUp(event);
       return;
@@ -1902,6 +2019,11 @@
   }
 
   function onPointerCancel(event) {
+    if (event.pointerId === state.stripPointerId) {
+      resetScrollStrip(event);
+      return;
+    }
+    if (event.pointerType === "touch" && state.stripPointerId !== null) return;
     if (state.touchpadMode && event.pointerType === "touch") {
       handleTouchpadCancel(event);
       return;
@@ -2096,6 +2218,10 @@
   pad.addEventListener("mousedown", onMouseDown);
   pad.addEventListener("mouseup", onMouseUp);
   pad.addEventListener("lostpointercapture", (event) => {
+    if (event.pointerId === state.stripPointerId) {
+      resetScrollStrip(null, false);
+      return;
+    }
     if (state.touchpadMode && state.touchpadGesture.touches.has(event.pointerId)) {
       resetTouchpadGesture();
       return;
