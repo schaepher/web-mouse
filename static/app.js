@@ -1155,7 +1155,7 @@
     addRow([
       plain("Escape", "Esc", { className: "is-command" }),
       ...Array.from({ length: 12 }, (_, index) => fn(index + 1)),
-      plain("Delete", "Del", { className: "is-command" }),
+      plain("Backspace", "⌫", { className: "is-command is-backspace" }),
     ]);
     addRow([
       punctuation("Backquote", "`", "~"),
@@ -1164,7 +1164,7 @@
       ),
       punctuation("Minus", "-", "_"),
       punctuation("Equal", "=", "+"),
-      plain("Backspace", "⌫", { className: "is-command is-backspace" }),
+      plain("Delete", "Del", { className: "is-command" }),
     ]);
     addRow([
       plain("Tab", "Tab", { className: "is-command is-tab" }),

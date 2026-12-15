@@ -383,10 +383,10 @@ iPhone Safari 不支持网页全屏 API，此时页面仍会自动占满浏览�
   <img src="docs/preview-osk.png" width="320" alt="Windows 11 风格传统屏幕键盘">
 </p>
 
-参考 Windows 11 屏幕键盘的传统布局：
+参考 Windows 11 屏幕键盘的传统布局，并交换 Del 与 Backspace 的位置：
 
-- Esc、F1–F12、Del
-- 数字行、符号键、Backspace
+- Esc、F1–F12、Backspace
+- 数字行、符号键、Del
 - Tab、字母行、`[ ] \`
 - Caps、字母行、`; '`、Enter
 - 左右 Shift、字母行、`, . /`
