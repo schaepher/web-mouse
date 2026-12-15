@@ -56,6 +56,7 @@
   const TOUCHPAD_SPEEDS = [3.5, 4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8];
   const DEFAULT_TOUCHPAD_SPEED = 7;
   const TOUCHPAD_DOUBLE_TAP_MS = 1000;
+  const TOUCHPAD_TAP_MS = 300;
   const TOUCHPAD_DRAG_HOLD_MS = 400;
   // The second press may land anywhere on the pad. Allow generous finger
   // movement while it is held so a real touch does not cancel the drag.
@@ -134,8 +135,9 @@
       scrolled: false,
       scrollAccum: 0,
       dragging: false,
-      dragCandidate: false,
-      longPressTimer: 0,
+      secondTap: false,
+      dragArmed: false,
+      dragTimer: 0,
     },
     clickSync: readBool(storageKey, true),
     lastTouchpadTapAt: 0,
@@ -771,7 +773,7 @@
     state.reconnectDeadline = Date.now() + delay;
     showReconnectModal(reason);
     updateReconnectCountdown();
-    state.reconnectCountdownTimer = window.setInterval(updateReconnectCountdown, 200);
+    state.reconnectCountdownTimer = window.setInterval(updateReconnectCountdown, 1000);
     state.reconnectTimer = window.setTimeout(() => {
       stopReconnectTimers();
       connect({ auto: true });
@@ -1425,32 +1427,35 @@
     );
   }
 
-  function clearTouchpadLongPress(gesture) {
-    if (gesture.longPressTimer) {
-      window.clearTimeout(gesture.longPressTimer);
-      gesture.longPressTimer = 0;
+  function clearTouchpadDragTimer(gesture) {
+    if (gesture.dragTimer) {
+      window.clearTimeout(gesture.dragTimer);
+      gesture.dragTimer = 0;
     }
   }
 
   function cancelTouchpadDrag(gesture) {
-    clearTouchpadLongPress(gesture);
-    gesture.dragCandidate = false;
+    clearTouchpadDragTimer(gesture);
+    gesture.dragArmed = false;
     if (!gesture.dragging) return;
     gesture.dragging = false;
     if (state.connected) sendButtonAtCursor(0, "up");
   }
 
-  function armTouchpadDoubleTapDrag(gesture) {
-    clearTouchpadLongPress(gesture);
-    gesture.dragCandidate = true;
-    gesture.longPressTimer = window.setTimeout(() => {
-      gesture.longPressTimer = 0;
+  // Only a second press held for the full delay becomes a drag. Releasing
+  // sooner is still an ordinary second click, which lets the host recognize
+  // a normal double-click.
+  function armTouchpadDrag(gesture) {
+    clearTouchpadDragTimer(gesture);
+    gesture.dragArmed = true;
+    gesture.dragTimer = window.setTimeout(() => {
+      gesture.dragTimer = 0;
       if (!state.connected || !state.touchpadMode || !state.clickSync) return;
-      if (gesture.touches.size !== 1 || !gesture.dragCandidate || gesture.dragging) {
+      if (gesture.touches.size !== 1 || !gesture.dragArmed || gesture.dragging) {
         return;
       }
       state.lastTouchpadTapAt = 0;
-      gesture.dragCandidate = false;
+      gesture.dragArmed = false;
       gesture.dragging = true;
       sendButtonAtCursor(0, "down");
     }, TOUCHPAD_DRAG_HOLD_MS);
@@ -1486,8 +1491,9 @@
     gesture.scrolled = false;
     gesture.scrollAccum = 0;
     gesture.dragging = false;
-    gesture.dragCandidate = false;
-    gesture.longPressTimer = 0;
+    gesture.secondTap = false;
+    gesture.dragArmed = false;
+    gesture.dragTimer = 0;
     gesture.threeStartAt = 0;
     gesture.threeStartX = 0;
     gesture.threeStartY = 0;
@@ -1567,13 +1573,17 @@
       gesture.fourStartY = 0;
       gesture.fourArmed = false;
       gesture.fourMoved = false;
-      if (secondTap) armTouchpadDoubleTapDrag(gesture);
+      gesture.secondTap = secondTap;
+      clearTouchpadDragTimer(gesture);
+      gesture.dragArmed = false;
+      if (secondTap) armTouchpadDrag(gesture);
       return true;
     }
 
     if (gesture.touches.size === 2) {
       state.lastTouchpadTapAt = 0;
       cancelTouchpadDrag(gesture);
+      gesture.secondTap = false;
       gesture.maxTouches = 2;
       const average = touchpadAverage();
       gesture.twoStartAt = performance.now();
@@ -1693,12 +1703,13 @@
     if (gesture.touches.size !== 1) return true;
     const totalX = event.clientX - gesture.startX;
     const totalY = event.clientY - gesture.startY;
-    if (gesture.dragCandidate && !gesture.dragging) {
+    if (gesture.dragArmed && !gesture.dragging) {
       if (Math.hypot(totalX, totalY) <= TOUCHPAD_DRAG_SLOP) {
         return true;
       }
-      clearTouchpadLongPress(gesture);
-      gesture.dragCandidate = false;
+      clearTouchpadDragTimer(gesture);
+      gesture.dragArmed = false;
+      gesture.secondTap = false;
       state.lastTouchpadTapAt = 0;
       gesture.singleMoved = true;
       queueRelative(totalX, totalY);
@@ -1713,7 +1724,8 @@
     }
 
     if (!gesture.singleMoved) {
-      clearTouchpadLongPress(gesture);
+      clearTouchpadDragTimer(gesture);
+      gesture.dragArmed = false;
       state.lastTouchpadTapAt = 0;
       gesture.singleMoved = true;
       gesture.moveDx += dx;
@@ -1743,7 +1755,7 @@
       /* ignore */
     }
     if (gesture.touches.size > 0) return true;
-    clearTouchpadLongPress(gesture);
+    clearTouchpadDragTimer(gesture);
 
     if (gesture.dragging) {
       sendButtonAtCursor(0, "up");
@@ -1777,8 +1789,10 @@
     const moved = multi
       ? gesture.singleMoved || gesture.twoMoved || gesture.scrolled
       : gesture.singleMoved;
-    const maxDuration = multi ? 320 : 300;
-    if (state.clickSync && !moved && duration <= maxDuration) {
+    const clickable = multi
+      ? duration <= 320
+      : gesture.secondTap || duration <= TOUCHPAD_TAP_MS;
+    if (state.clickSync && !moved && clickable) {
       if (multi) {
         sendButtonAtCursor(2, "down");
         sendButtonAtCursor(2, "up");

@@ -86,28 +86,6 @@ body.connected .pad-grid {
   opacity: 0.36;
 }
 
-.scanline {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: -20%;
-  height: 20%;
-  background: linear-gradient(to bottom, transparent, rgba(216, 255, 92, 0.035), transparent);
-  opacity: 0;
-  pointer-events: none;
-}
-
-body.connected .scanline {
-  opacity: 1;
-  animation: scan 9s linear infinite;
-}
-
-@keyframes scan {
-  to {
-    transform: translateY(700%);
-  }
-}
-
 .corner {
   position: absolute;
   width: 22px;
@@ -116,7 +94,6 @@ body.connected .scanline {
   border-style: solid;
   border-width: 0;
   opacity: 0;
-  transition: opacity 0.4s ease;
 }
 
 body.connected .corner {
@@ -160,7 +137,6 @@ body.connected .corner {
   margin: -70px 0 0 -70px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.5s ease;
 }
 
 body.connected .crosshair {
@@ -210,8 +186,6 @@ body.connected .crosshair {
     0 0 14px rgba(216, 255, 92, 0.8);
   opacity: 0;
   pointer-events: none;
-  will-change: transform;
-  transition: opacity 0.2s ease;
 }
 
 .cursor-dot::after {
@@ -250,12 +224,10 @@ body.connected .cursor-dot.is-visible {
     calc(env(safe-area-inset-right) + 28px)
     0
     calc(env(safe-area-inset-left) + 28px);
-  transition: opacity 0.35s ease, transform 0.35s ease;
 }
 
 body.connected .topbar {
   opacity: 0;
-  transform: translateY(-8px);
   pointer-events: none;
 }
 
@@ -324,8 +296,7 @@ body.connected .brand {
   font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.04em;
-  background: rgba(6, 8, 11, 0.5);
-  backdrop-filter: blur(10px);
+  background: rgba(6, 8, 11, 0.86);
 }
 
 .chip-led {
@@ -355,7 +326,6 @@ body.connected .brand {
   background:
     radial-gradient(80% 60% at 78% 20%, rgba(216, 255, 92, 0.07), transparent 65%),
     linear-gradient(110deg, rgba(6, 8, 11, 0.94) 0%, rgba(6, 8, 11, 0.72) 60%, rgba(6, 8, 11, 0.86) 100%);
-  transition: opacity 0.4s ease, visibility 0.4s ease;
 }
 
 .connect-layer.is-hidden {
@@ -442,17 +412,14 @@ h1 em {
   font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
-  box-shadow: 0 0 0 0 rgba(216, 255, 92, 0.28);
 }
 
 .connect-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 45px rgba(216, 255, 92, 0.2);
+  background: #e7ff9a;
 }
 
 .connect-btn:active {
-  transform: translateY(0) scale(0.99);
+  background: #c8ef4c;
 }
 
 .connect-btn:focus-visible {
@@ -463,7 +430,6 @@ h1 em {
 .connect-btn:disabled {
   cursor: wait;
   opacity: 0.68;
-  transform: none;
 }
 
 .connect-arrow {
@@ -477,11 +443,6 @@ h1 em {
   font-size: 20px;
   font-weight: 400;
   line-height: 1;
-  transition: transform 0.22s ease;
-}
-
-.connect-btn:hover .connect-arrow {
-  transform: rotate(45deg);
 }
 
 .privacy {
@@ -643,8 +604,6 @@ h1 em {
   font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.04em;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .hud-pill {
@@ -668,8 +627,6 @@ h1 em {
   height: 6px;
   border-radius: 50%;
   background: var(--acid);
-  box-shadow: 0 0 0 0 rgba(216, 255, 92, 0.5);
-  animation: live 2.4s ease-out infinite;
 }
 
 .hud-pill.is-error {
@@ -678,20 +635,6 @@ h1 em {
 
 .hud-pill.is-error .live-dot {
   background: var(--danger);
-  animation: none;
-  box-shadow: 0 0 9px rgba(255, 122, 102, 0.55);
-}
-
-@keyframes live {
-  0% {
-    box-shadow: 0 0 0 0 rgba(216, 255, 92, 0.48);
-  }
-  70% {
-    box-shadow: 0 0 0 7px rgba(216, 255, 92, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(216, 255, 92, 0);
-  }
 }
 
 .hud-btn {
@@ -702,11 +645,6 @@ h1 em {
   padding: 0 13px;
   cursor: pointer;
   touch-action: manipulation;
-  transition:
-    background 0.2s ease,
-    color 0.2s ease,
-    border-color 0.2s ease,
-    transform 0.12s ease;
 }
 
 .hud-btn:hover {
@@ -720,7 +658,6 @@ h1 em {
   background: var(--acid);
   border-color: var(--acid);
   color: #080b06;
-  transform: scale(0.97);
 }
 
 .hud-btn:focus-visible {
@@ -967,7 +904,6 @@ h1 em {
   justify-content: center;
   color: rgba(216, 255, 92, 0.5);
   pointer-events: none;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .scroll-strip-left {
@@ -1229,9 +1165,7 @@ body:not(.connected) .scroll-strip {
   pointer-events: auto;
   background:
     radial-gradient(circle at 50% 38%, rgba(216, 255, 92, 0.06), transparent 46%),
-    rgba(3, 5, 7, 0.84);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+    rgba(3, 5, 7, 0.96);
 }
 
 .config-layer[hidden] {
@@ -1248,7 +1182,6 @@ body:not(.connected) .scroll-strip {
   background: linear-gradient(160deg, rgba(15, 21, 14, 0.99), rgba(7, 10, 9, 0.99));
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.58);
   overflow: hidden;
-  animation: reconnect-in 0.22s ease-out both;
 }
 
 .config-head {
@@ -1423,9 +1356,7 @@ body:not(.connected) .scroll-strip {
   pointer-events: auto;
   background:
     radial-gradient(circle at 50% 40%, rgba(216, 255, 92, 0.06), transparent 44%),
-    rgba(3, 5, 7, 0.84);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+    rgba(3, 5, 7, 0.96);
 }
 
 .reconnect-layer[hidden] {
@@ -1439,7 +1370,6 @@ body:not(.connected) .scroll-strip {
   border-radius: 18px;
   background: linear-gradient(160deg, rgba(16, 22, 14, 0.98), rgba(7, 10, 9, 0.98));
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.58);
-  animation: reconnect-in 0.24s ease-out both;
 }
 
 .reconnect-dialog .eyebrow {
@@ -1496,7 +1426,6 @@ body:not(.connected) .scroll-strip {
   font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.03em;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .reconnect-primary {
@@ -1532,17 +1461,6 @@ body:not(.connected) .scroll-strip {
   outline-offset: 3px;
 }
 
-@keyframes reconnect-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
 /* --------------------------------------------------------------- toast */
 
 .toast {
@@ -1561,13 +1479,11 @@ body:not(.connected) .scroll-strip {
   text-align: center;
   opacity: 0;
   pointer-events: none;
-  transform: translate(-50%, 12px);
-  transition: opacity 0.25s ease, transform 0.25s ease;
+  transform: translateX(-50%);
 }
 
 .toast.is-visible {
   opacity: 1;
-  transform: translate(-50%, 0);
 }
 
 .toast.is-error {
@@ -1825,16 +1741,5 @@ body.osk-open .toast {
 
   .landing-foot {
     display: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
   }
 }
