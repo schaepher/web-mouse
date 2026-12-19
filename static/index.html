@@ -33,6 +33,11 @@
     <span class="corner corner-br" aria-hidden="true"></span>
   </main>
 
+  <video class="wake-video" id="wakeVideo" playsinline webkit-playsinline loop preload="none" disablepictureinpicture aria-hidden="true" tabindex="-1">
+    <source src="/wake.mp4" type="video/mp4">
+    <source src="/wake.webm" type="video/webm">
+  </video>
+
   <div class="chrome">
     <header class="topbar" id="topbar">
       <a class="brand" href="/" aria-label="OpenMouth 首页">
@@ -175,7 +180,7 @@
             <div class="config-row">
               <div class="config-copy">
                 <span>屏幕键盘</span>
-                <small>三/四指同时短按也可开关（触控板模式）</small>
+                <small>三/四指同时短按也可开关（无需触控板模式）</small>
               </div>
               <button class="hud-btn" id="oskBtn" type="button" aria-pressed="false">显示键盘</button>
             </div>
@@ -221,6 +226,15 @@
                 </button>
                 <button class="hud-btn danger" id="disconnectBtn" type="button">断开</button>
               </div>
+            </div>
+            <div class="config-row">
+              <div class="config-copy">
+                <span>屏幕常亮</span>
+                <small>连接期间保持手机屏幕唤醒；系统不支持时自动使用带静音音轨的本地视频兼容</small>
+              </div>
+              <button class="hud-btn toggle" id="keepAwakeToggle" type="button" aria-pressed="true" title="连接期间保持屏幕常亮">
+                屏幕常亮 <span class="toggle-state">开</span>
+              </button>
             </div>
           </section>
 

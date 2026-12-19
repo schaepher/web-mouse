@@ -171,6 +171,16 @@ body.connected .crosshair {
   border-radius: 50%;
 }
 
+.wake-video {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0.01;
+  pointer-events: none;
+}
+
 .cursor-dot {
   position: fixed;
   top: 0;

@@ -11,6 +11,8 @@
   const hud = $("hud");
   const hudText = $("hudText");
   const clickToggle = $("clickToggle");
+  const keepAwakeToggle = $("keepAwakeToggle");
+  const wakeVideo = $("wakeVideo");
   const fsBtn = $("fsBtn");
   const disconnectBtn = $("disconnectBtn");
   const screenLabel = $("screenLabel");
@@ -50,6 +52,7 @@
   const reconnectCancelBtn = $("reconnectCancelBtn");
 
   const storageKey = "openmouth.clickSync";
+  const keepAwakeStorageKey = "openmouth.keepAwake";
   const touchpadStorageKey = "openmouth.touchpad";
   const touchpadDirectionKey = "openmouth.touchpadNatural";
   const touchpadSpeedKey = "openmouth.touchpadSpeed";
@@ -139,6 +142,16 @@
       dragArmed: false,
       dragTimer: 0,
     },
+    // Non-touchpad touch input is deferred until movement or release so a
+    // three/four-finger tap can open the keyboard without first clicking.
+    touchMouseGesture: {
+      touches: new Map(),
+      maxTouches: 0,
+      startedAt: 0,
+      tapAt: 0,
+      tapArmed: false,
+      moved: false,
+    },
     clickSync: readBool(storageKey, true),
     lastTouchpadTapAt: 0,
     stripPointerId: null,
@@ -147,7 +160,15 @@
     stripAccum: 0,
     heartbeat: 0,
     lastPong: 0,
+    keepAwake: readBool(keepAwakeStorageKey, true),
     wakeLock: null,
+    wakeGeneration: 0,
+    wakeRequest: null,
+    wakeRequestGeneration: 0,
+    wakeVideoOwner: null,
+    wakeVideoActive: false,
+    wakeGestureRetry: false,
+    wakeWarned: false,
     toastTimer: 0,
     helloTimer: 0,
     hostScreen: null,
@@ -606,23 +627,136 @@
     }
   }
 
-  async function requestWakeLock() {
-    if (!("wakeLock" in navigator) || state.wakeLock) return;
+  function wakeKeepAliveWanted() {
+    return state.keepAwake && state.connected && document.visibilityState === "visible";
+  }
+
+  function wakeLockApiAvailable() {
+    return typeof navigator.wakeLock?.request === "function";
+  }
+
+  async function playWakeVideo(generation) {
+    if (!wakeVideo) return false;
+    state.wakeVideoOwner = generation;
+    // iOS stops treating a muted video as active media and lets the screen
+    // sleep. Keep the element unmuted; its audio track is silent.
+    wakeVideo.muted = false;
     try {
-      state.wakeLock = await navigator.wakeLock.request("screen");
-      state.wakeLock.addEventListener("release", () => {
-        state.wakeLock = null;
-      });
+      await wakeVideo.play();
     } catch (_) {
-      state.wakeLock = null;
+      if (state.wakeVideoOwner === generation) {
+        state.wakeVideoOwner = null;
+        state.wakeVideoActive = false;
+      }
+      return false;
     }
+    if (state.wakeVideoOwner !== generation) {
+      // A newer acquire/release took over while play() was pending. Only a
+      // released state (no newer owner) needs to stop this stale playback.
+      if (state.wakeVideoOwner === null) wakeVideo.pause();
+      return false;
+    }
+    if (generation !== state.wakeGeneration || !wakeKeepAliveWanted()) {
+      state.wakeVideoOwner = null;
+      wakeVideo.pause();
+      state.wakeVideoActive = false;
+      return false;
+    }
+    state.wakeVideoActive = true;
+    return true;
+  }
+
+  async function acquireWakeKeepAlive(generation) {
+    if (wakeLockApiAvailable()) {
+      try {
+        const lock = await navigator.wakeLock.request("screen");
+        if (generation !== state.wakeGeneration || !wakeKeepAliveWanted()) {
+          lock.release().catch(() => {});
+          return false;
+        }
+        state.wakeLock = lock;
+        lock.addEventListener("release", () => {
+          if (state.wakeLock !== lock) return;
+          state.wakeLock = null;
+          if (wakeKeepAliveWanted() && !state.wakeVideoActive) {
+            state.wakeGestureRetry = true;
+          }
+        });
+        return true;
+      } catch (_) {
+        // Some browsers expose Wake Lock but deny it (for example under strict
+        // power saving). Fall through to the local silent video fallback.
+        if (generation !== state.wakeGeneration || !wakeKeepAliveWanted()) {
+          return false;
+        }
+      }
+    }
+    // Wake Lock requires a secure context. The phone page is usually opened
+    // over plain HTTP on the LAN, so use the silent-video fallback there.
+    return playWakeVideo(generation);
+  }
+
+  function requestWakeLock() {
+    if (!wakeKeepAliveWanted()) return Promise.resolve(false);
+    if (state.wakeLock || state.wakeVideoActive) return Promise.resolve(true);
+    const generation = state.wakeGeneration;
+    if (state.wakeRequest && state.wakeRequestGeneration === generation) {
+      return state.wakeRequest;
+    }
+    const request = acquireWakeKeepAlive(generation)
+      .then((active) => {
+        if (active) {
+          state.wakeGestureRetry = false;
+        } else if (generation === state.wakeGeneration && wakeKeepAliveWanted()) {
+          state.wakeGestureRetry = true;
+        }
+        return active;
+      })
+      .finally(() => {
+        if (state.wakeRequest === request) state.wakeRequest = null;
+      });
+    state.wakeRequest = request;
+    state.wakeRequestGeneration = generation;
+    return request;
   }
 
   function releaseWakeLock() {
-    if (state.wakeLock) {
-      state.wakeLock.release().catch(() => {});
-      state.wakeLock = null;
+    state.wakeGeneration += 1;
+    state.wakeRequest = null;
+    state.wakeGestureRetry = false;
+    const lock = state.wakeLock;
+    state.wakeLock = null;
+    if (lock) {
+      lock.release().catch(() => {});
     }
+    if (wakeVideo) {
+      state.wakeVideoOwner = null;
+      wakeVideo.pause();
+      state.wakeVideoActive = false;
+    }
+  }
+
+  function prewarmWakeVideo() {
+    if (!state.keepAwake || wakeLockApiAvailable() || !wakeVideo) return;
+    // Starting the unmuted video directly from the "start" tap gives mobile
+    // browsers the user gesture they require for autoplay.
+    wakeVideo.muted = false;
+    wakeVideo.play().catch(() => {});
+  }
+
+  function activateWakeLock({ notify = false } = {}) {
+    requestWakeLock().then((active) => {
+      if (active) {
+        state.wakeWarned = false;
+        if (notify) showToast("屏幕常亮已开启");
+        return;
+      }
+      if (!wakeKeepAliveWanted()) return;
+      if (notify || !state.wakeWarned) {
+        state.wakeWarned = true;
+        showToast("无法保持屏幕常亮，请检查浏览器权限或省电模式", "error", 4000);
+      }
+    });
   }
 
   function startHeartbeat() {
@@ -715,6 +849,7 @@
     state.relative.dx = 0;
     state.relative.dy = 0;
     state.activePointers.clear();
+    resetTouchMouseGesture();
     resetTouchpadGesture();
     releaseAllSideButtons();
     state.sideButtons.clear();
@@ -880,6 +1015,7 @@
     try {
       ws = new WebSocket(websocketUrl());
     } catch (error) {
+      releaseWakeLock();
       state.connecting = false;
       if (state.autoReconnect) {
         scheduleAutoReconnect(`无法创建连接：${error.message}`);
@@ -920,7 +1056,7 @@
       keyboardBtn.setAttribute("aria-pressed", "false");
       document.body.classList.add("connected");
       connectLayer.classList.add("is-hidden");
-      hud.hidden = false;
+      hud.hidden = true;
       resetMouseMonitor();
       state.reconnectAttempt = 0;
       hideDot();
@@ -931,7 +1067,7 @@
       setStatus("");
       sendHello();
       startHeartbeat();
-      requestWakeLock();
+      activateWakeLock();
       showToast(
         reconnected ? "已恢复连接 · 移动鼠标控制电脑" : "已连接 · 移动鼠标控制电脑"
       );
@@ -994,6 +1130,27 @@
     updateClickToggle();
     if (!state.clickSync) releaseAllSideButtons();
     showToast(state.clickSync ? "点击同步已开启" : "点击同步已关闭");
+  }
+
+  function updateWakeLockUi() {
+    keepAwakeToggle.setAttribute("aria-pressed", state.keepAwake ? "true" : "false");
+    keepAwakeToggle.querySelector(".toggle-state").textContent = state.keepAwake ? "开" : "关";
+  }
+
+  function toggleKeepAwake() {
+    state.keepAwake = !state.keepAwake;
+    writeBool(keepAwakeStorageKey, state.keepAwake);
+    updateWakeLockUi();
+    if (!state.keepAwake) {
+      releaseWakeLock();
+      showToast("屏幕常亮已关闭");
+      return;
+    }
+    if (!state.connected) {
+      showToast("屏幕常亮已开启，连接后生效");
+      return;
+    }
+    activateWakeLock({ notify: true });
   }
 
   function updateTouchpadUi() {
@@ -1208,6 +1365,7 @@
     if (open) {
       closeConfig({ restoreFocus: false });
       osk.hidden = false;
+      hud.hidden = false;
       document.body.classList.add("osk-open");
       resetOskModifiers();
       resetOskTouchGesture();
@@ -1215,12 +1373,14 @@
       window.clearTimeout(state.oskSuppressTimer);
     } else {
       osk.hidden = true;
+      hud.hidden = true;
       document.body.classList.remove("osk-open");
       resetOskModifiers();
       resetOskTouchGesture();
-      if (state.connected) {
-        if (state.keyboardActive) focusKeyboardSink();
-        else configBtn.focus({ preventScroll: true });
+      if (state.connected && state.keyboardActive) {
+        focusKeyboardSink();
+      } else if (osk.contains(document.activeElement)) {
+        document.activeElement.blur();
       }
     }
     updateOskToggle();
@@ -1878,6 +2038,136 @@
     if (event) event.preventDefault();
   }
 
+  function resetTouchMouseGesture() {
+    const gesture = state.touchMouseGesture;
+    const pointerIds = [...gesture.touches.keys()];
+    gesture.touches.clear();
+    gesture.maxTouches = 0;
+    gesture.startedAt = 0;
+    gesture.tapAt = 0;
+    gesture.tapArmed = false;
+    gesture.moved = false;
+    for (const pointerId of pointerIds) {
+      try {
+        if (pad.hasPointerCapture?.(pointerId)) {
+          pad.releasePointerCapture(pointerId);
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    }
+  }
+
+  function updateTouchMouseTap(gesture, count, now) {
+    if (count === 3 || count === 4) {
+      gesture.tapAt = now;
+      gesture.tapArmed = !gesture.moved && now - gesture.startedAt <= 400;
+    } else if (count > 4) {
+      gesture.tapArmed = false;
+      gesture.moved = true;
+    }
+  }
+
+  function beginTouchMouse(event) {
+    event.preventDefault();
+    const gesture = state.touchMouseGesture;
+    const now = performance.now();
+    if (gesture.touches.size === 0) {
+      gesture.maxTouches = 0;
+      gesture.startedAt = now;
+      gesture.tapAt = 0;
+      gesture.tapArmed = false;
+      gesture.moved = false;
+    }
+    const point = pointFromEvent(event);
+    gesture.touches.set(event.pointerId, {
+      startX: event.clientX,
+      startY: event.clientY,
+      startPoint: point,
+      downSent: false,
+    });
+    gesture.maxTouches = Math.max(gesture.maxTouches, gesture.touches.size);
+    updateTouchMouseTap(gesture, gesture.touches.size, now);
+    state.lastPointerType = "touch";
+    state.lastPoint = point;
+    moveDot(event.clientX, event.clientY);
+    showDot();
+    try {
+      pad.setPointerCapture(event.pointerId);
+    } catch (_) {
+      /* ignore */
+    }
+  }
+
+  function moveTouchMouse(event) {
+    const gesture = state.touchMouseGesture;
+    const entry = gesture.touches.get(event.pointerId);
+    if (!entry) return false;
+    if (Math.hypot(event.clientX - entry.startX, event.clientY - entry.startY) <= 4) {
+      return true;
+    }
+    gesture.moved = true;
+    if (!entry.downSent && state.clickSync) {
+      entry.downSent = true;
+      sendButton(entry.startPoint, 0, "down");
+    }
+    return true;
+  }
+
+  function endTouchMouse(event, cancelled = false) {
+    const gesture = state.touchMouseGesture;
+    const entry = gesture.touches.get(event.pointerId);
+    if (!entry) return false;
+    const point = pointFromEvent(event);
+    const keyboardCandidate =
+      gesture.tapArmed && !gesture.moved && gesture.maxTouches >= 3 && gesture.maxTouches <= 4;
+    if (entry.downSent) {
+      sendButton(point, 0, "up");
+    } else if (!keyboardCandidate && state.clickSync) {
+      sendButton(entry.startPoint, 0, "down");
+      sendButton(point, 0, "up");
+    }
+    gesture.touches.delete(event.pointerId);
+    try {
+      if (pad.hasPointerCapture?.(event.pointerId)) {
+        pad.releasePointerCapture(event.pointerId);
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    if (gesture.touches.size > 0) return true;
+    const keyboardTap =
+      !cancelled &&
+      keyboardCandidate &&
+      performance.now() - gesture.tapAt <= 350;
+    resetTouchMouseGesture();
+    if (keyboardTap) toggleOnScreenKeyboard();
+    return true;
+  }
+
+  function cancelTouchMouse(event) {
+    const gesture = state.touchMouseGesture;
+    const entry = gesture.touches.get(event.pointerId);
+    if (!entry) return false;
+    gesture.tapArmed = false;
+    gesture.moved = true;
+    if (entry.downSent) {
+      const hasCoordinates =
+        Number.isFinite(event.clientX) && Number.isFinite(event.clientY);
+      sendButton(hasCoordinates ? pointFromEvent(event) : entry.startPoint, 0, "up");
+    }
+    gesture.touches.delete(event.pointerId);
+    try {
+      if (pad.hasPointerCapture?.(event.pointerId)) {
+        pad.releasePointerCapture(event.pointerId);
+      }
+    } catch (_) {
+      /* ignore */
+    }
+    if (gesture.touches.size === 0) resetTouchMouseGesture();
+    return true;
+  }
+
   function onPointerMove(event) {
     if (!state.connected) return;
     if (event.pointerId === state.stripPointerId) {
@@ -1889,6 +2179,7 @@
       handleTouchpadMove(event);
       return;
     }
+    if (event.pointerType === "touch") moveTouchMouse(event);
     state.lastPointerType = event.pointerType || "mouse";
     const point = pointFromEvent(event);
     state.lastPoint = point;
@@ -1912,6 +2203,10 @@
     }
     if (state.touchpadMode && event.pointerType === "touch") {
       handleTouchpadDown(event);
+      return;
+    }
+    if (event.pointerType === "touch") {
+      beginTouchMouse(event);
       return;
     }
     if (event.pointerType === "mouse" && isSideButton(event.button)) {
@@ -2022,6 +2317,11 @@
       handleTouchpadUp(event);
       return;
     }
+    if (event.pointerType === "touch") {
+      event.preventDefault();
+      endTouchMouse(event);
+      return;
+    }
     if (isSideButton(event.button)) {
       event.preventDefault();
       endSideButton(event);
@@ -2040,6 +2340,10 @@
     if (event.pointerType === "touch" && state.stripPointerId !== null) return;
     if (state.touchpadMode && event.pointerType === "touch") {
       handleTouchpadCancel(event);
+      return;
+    }
+    if (event.pointerType === "touch") {
+      cancelTouchMouse(event);
       return;
     }
     releaseAllSideButtons();
@@ -2139,7 +2443,10 @@
 
   // ------------------------------------------------------------------ wire
 
-  connectBtn.addEventListener("click", () => connect());
+  connectBtn.addEventListener("click", () => {
+    prewarmWakeVideo();
+    connect();
+  });
   disconnectBtn.addEventListener("click", disconnect);
   configBtn.addEventListener("click", () => {
     if (configLayer.hidden) openConfig();
@@ -2164,6 +2471,19 @@
   osk.addEventListener("pointercancel", onOskTouchCancel, true);
   osk.addEventListener("click", onOskClickCapture, true);
   clickToggle.addEventListener("click", toggleClickSync);
+  keepAwakeToggle.addEventListener("click", toggleKeepAwake);
+  wakeVideo.addEventListener("play", () => {
+    state.wakeVideoActive = true;
+  });
+  wakeVideo.addEventListener("pause", () => {
+    state.wakeVideoActive = false;
+    if (wakeKeepAliveWanted() && !state.wakeLock) {
+      state.wakeGestureRetry = true;
+    }
+  });
+  wakeVideo.addEventListener("error", () => {
+    state.wakeVideoActive = false;
+  });
   fsBtn.addEventListener("click", toggleFullscreen);
   keyboardBtn.addEventListener("click", (event) => {
     event.preventDefault();
@@ -2221,6 +2541,10 @@
     }
   });
   document.addEventListener("pointerdown", () => {
+    if (state.wakeGestureRetry) {
+      state.wakeGestureRetry = false;
+      activateWakeLock();
+    }
     if (!state.keyboardActive) return;
     window.setTimeout(focusKeyboardSink, 0);
   }, true);
@@ -2240,12 +2564,18 @@
       resetTouchpadGesture();
       return;
     }
+    if (event.pointerType === "touch" && state.touchMouseGesture.touches.has(event.pointerId)) {
+      cancelTouchMouse(event);
+      return;
+    }
     if (state.activePointers.has(event.pointerId)) {
       releasePointer(event, "up");
     }
   });
   pad.addEventListener("pointerleave", () => {
-    if (state.activePointers.size === 0) hideDot();
+    if (state.activePointers.size === 0 && state.touchMouseGesture.touches.size === 0) {
+      hideDot();
+    }
   });
   pad.addEventListener("contextmenu", onContextMenu);
   pad.addEventListener("auxclick", onAuxClick);
@@ -2274,13 +2604,14 @@
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {
+      releaseWakeLock();
       releaseAllSideButtons();
       state.keyboardDesired = false;
       setKeyboardActive(false, true);
       return;
     }
     if (state.connected) {
-      requestWakeLock();
+      activateWakeLock();
       sendHello();
     }
   });
@@ -2292,6 +2623,7 @@
   });
 
   updateClickToggle();
+  updateWakeLockUi();
   updateTouchpadUi();
   updateFullscreenButton();
   buildOnScreenKeyboard();

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type staticServer struct {
@@ -65,9 +66,18 @@ func (s *staticServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	body := asset.data
-	if asset.gzip != nil && acceptsGzip(r.Header.Get("Accept-Encoding")) {
+	compressed := asset.gzip != nil && acceptsGzip(r.Header.Get("Accept-Encoding"))
+	if compressed {
 		h.Set("Content-Encoding", "gzip")
 		body = asset.gzip
+	} else {
+		h.Set("Accept-Ranges", "bytes")
+		// Small looping videos rely on byte ranges in mobile browsers. Only
+		// uncompressed representations can be ranged safely.
+		if r.Header.Get("Range") != "" {
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(asset.data))
+			return
+		}
 	}
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	if r.Method == http.MethodHead {
